@@ -135,6 +135,13 @@ class Settings(BaseSettings):
     auth_jwks_url: str = ""  # usually issuer + /protocol/openid-connect/certs
     auth_audience: str = ""  # optional; empty disables the audience check
     auth_algorithms: list[str] = ["RS256", "ES256", "EdDSA"]
+    # eSignet access tokens carry only sub/aud/iss/exp/iat/client_id; the national
+    # ID (subject_auth_subject_claim, e.g. individual_id) lives on /userinfo. When
+    # set, a bearer token without subject_id_value/preferred_username is resolved
+    # through this endpoint. Empty → disabled (token claims only).
+    auth_userinfo_url: str = ""  # e.g. https://esignet.<domain>/v1/esignet/oidc/userinfo
+    auth_userinfo_cache_seconds: int = 300
+    auth_userinfo_timeout_seconds: float = 10.0
     # Role (realm- or client-scoped) required for partner/policy admin endpoints.
     auth_admin_role: str = "CONSENT_MANAGER_ADMIN"
     # Default subject id-type when a token omits the subject_id_type claim.

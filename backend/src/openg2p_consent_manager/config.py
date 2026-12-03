@@ -321,7 +321,7 @@ class Settings(BaseSettings):
     # ── OTP delivery by SMS straight to the 8028 gateway ────────────────────
     # An alternative to the OAN Messaging Service for the OTP only (services/sms8028.py).
     # Off by default. Never switch it on together with oan_delivery_enabled: the code
-    # would be sent twice, so that combination is refused (503).
+    # would be sent twice, so that combination is refused (503) unless otp_deliver_both is on.
     sms8028_enabled: bool = False
     sms8028_base_url: str = "https://8028.et:3400/sms-api/v1"
     sms8028_client_secret: str = ""  # secret, from 8028
@@ -331,6 +331,9 @@ class Settings(BaseSettings):
     sms8028_client_key_pem: str = ""
     sms8028_timeout_seconds: float = 10.0
     sms8028_max_attempts: int = 2  # only for "nothing reached 8028"; a written request is never repeated
+    # Send each OTP through BOTH transports (needs oan_delivery_enabled and sms8028_enabled).
+    # Succeeds when at least one accepts it; the farmer may receive the code twice.
+    otp_deliver_both: bool = False
 
     @property
     def oan_delivery_ready(self) -> bool:

@@ -2,7 +2,8 @@
 
 Two interchangeable transports, chosen by configuration: ``oan_delivery_enabled`` (the OAN
 Messaging Service) or ``sms8028_enabled`` (the 8028 gateway itself, ``services/sms8028.py``).
-Both on is refused: the code would be sent twice. Everything below applies to both.
+Both on is refused (the code would be sent twice) unless ``otp_deliver_both`` is set.
+Everything below applies to both.
 
 Without it, the OTP providers only write the code to the service log (development). With
 ``oan_delivery_enabled`` every issued code is sent as one SMS:
@@ -30,6 +31,7 @@ example a registry lookup of ``demographic_info.phone_number`` by FIN; plug it i
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import datetime, timezone
 
@@ -120,31 +122,9 @@ async def _send_direct(request, phone: str, text: str) -> str:
     return sms_id
 
 
-async def deliver_otp(request, code: str, individual_id: str | None = None) -> str | None:
-    """Send ``code`` for ``request``. Returns the message id, or None when delivery is off."""
-    if not (_config.oan_delivery_enabled or _config.sms8028_enabled):
-        return None
-    if _config.oan_delivery_enabled and _config.sms8028_enabled:
-        raise _otp_error(500, "otp_delivery_misconfigured", "two SMS transports are enabled")
-    direct = _config.sms8028_enabled
-    if direct and not _config.sms8028_ready:
-        raise _otp_error(500, "otp_delivery_misconfigured", "8028 delivery is not configured")
-    if not direct and (not _config.oan_base_url or not _config.oan_token):
-        raise _otp_error(500, "otp_delivery_misconfigured", "OAN delivery is not configured")
+async def _send_oan(request, phone: str, text: str, expires_at: datetime, now: datetime) -> str:
+    """Hand the text to the OAN Messaging Service (idempotent; the client retries safely)."""
     transaction = str(request.id)
-    expires_at = request.otp_expires_at
-    if expires_at.tzinfo is None:
-        expires_at = expires_at.replace(tzinfo=timezone.utc)
-    now = datetime.now(timezone.utc)
-    phone = resolve_phone(request.subject_id_value, individual_id)
-    if not phone:
-        raise _otp_error(
-            422, "otp_destination_unknown", "no phone number is registered for this subject"
-        )
-    minutes = max(1, round((expires_at - now).total_seconds() / 60))
-    text = render_otp_text(code, await _partner_name(request.partner_id), minutes)
-    if direct:
-        return await _send_direct(request, phone, text)
     issue = str(int(expires_at.timestamp() * 1_000_000))
     delivery = SmsDelivery(
         idempotency_key=delivery_key("dpi-consent", transaction, f"otp-consent-{issue}", "sms"),
@@ -187,3 +167,49 @@ async def deliver_otp(request, code: str, individual_id: str | None = None) -> s
         ) from None
     _logger.info("OTP handed to OAN for consent request %s (message %s)", request.id, submission.id)
     return submission.id
+
+
+async def deliver_otp(request, code: str, individual_id: str | None = None) -> str | None:
+    """Send ``code`` for ``request``. Returns the message id, or None when delivery is off.
+
+    With both transports on and ``otp_deliver_both`` set, the code goes out through each; the
+    call succeeds when at least one accepts it (the OAN id is returned when it did)."""
+    oan, direct = _config.oan_delivery_enabled, _config.sms8028_enabled
+    if not (oan or direct):
+        return None
+    both = oan and direct
+    if both and not _config.otp_deliver_both:
+        raise _otp_error(500, "otp_delivery_misconfigured", "two SMS transports are enabled")
+    if direct and not _config.sms8028_ready:
+        raise _otp_error(500, "otp_delivery_misconfigured", "8028 delivery is not configured")
+    if oan and (not _config.oan_base_url or not _config.oan_token):
+        raise _otp_error(500, "otp_delivery_misconfigured", "OAN delivery is not configured")
+    expires_at = request.otp_expires_at
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    now = datetime.now(timezone.utc)
+    phone = resolve_phone(request.subject_id_value, individual_id)
+    if not phone:
+        raise _otp_error(
+            422, "otp_destination_unknown", "no phone number is registered for this subject"
+        )
+    minutes = max(1, round((expires_at - now).total_seconds() / 60))
+    text = render_otp_text(code, await _partner_name(request.partner_id), minutes)
+    if not both:
+        if direct:
+            return await _send_direct(request, phone, text)
+        return await _send_oan(request, phone, text, expires_at, now)
+    oan_result, direct_result = await asyncio.gather(
+        _send_oan(request, phone, text, expires_at, now),
+        _send_direct(request, phone, text),
+        return_exceptions=True,
+    )
+    failures = [r for r in (oan_result, direct_result) if isinstance(r, BaseException)]
+    if len(failures) == 2:
+        raise failures[0]
+    if failures:
+        _logger.warning(
+            "OTP delivered by one transport only for consent request %s (the other failed)",
+            request.id,
+        )
+    return direct_result if isinstance(oan_result, BaseException) else oan_result

@@ -304,6 +304,26 @@ class Settings(BaseSettings):
     oan_phone_resolver: str = "map"
     # JSON: {"<subject_id_value>": "0900000101"}
     oan_otp_phone_map: str = ""
+    # oan_phone_resolver = "registry": the farmer registry's staff search finds the farmer and
+    # gives the registered phone (services/registry_lookup.py). The Consent Manager signs in
+    # to the registry's Keycloak with its own client (client-credentials). Use the in-cluster
+    # URLs where the registry runs in the same cluster; the public hosts work as a fallback.
+    registry_lookup_token_url: str = ""  # Keycloak token endpoint of the registry's staff realm
+    registry_lookup_client_id: str = ""
+    registry_lookup_client_secret: str = ""  # secret
+    registry_lookup_api_url: str = ""  # registry staff API base, e.g. http://farmer-registry-staff-portal-api.farmer
+    registry_lookup_register_id: str = ""  # the farmer register to search
+    registry_lookup_timeout_seconds: float = 5.0
+
+    @property
+    def registry_lookup_ready(self) -> bool:
+        return bool(
+            self.registry_lookup_token_url
+            and self.registry_lookup_client_id
+            and self.registry_lookup_client_secret
+            and self.registry_lookup_api_url
+            and self.registry_lookup_register_id
+        )
 
     @property
     def oan_otp_phones(self) -> dict:

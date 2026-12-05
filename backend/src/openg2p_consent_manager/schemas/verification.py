@@ -93,8 +93,9 @@ class RequestContext(BaseModel):
     purpose: Optional[Dict[str, Any]] = None
     # Caller terms sent by the agri composite (upstream contract): the purpose
     # as a plain code string, the use case's limits and its name@major label.
-    # The purpose is read as {"code": ...}; limits and template are accepted
-    # and ignored — scopes stay bound by this CM's own partner policy.
+    # The purpose is read as {"code": ...}; limits and template are accepted;
+    # only for a stored consent, limits.allowed_subject_id_types is enforced;
+    # the other limits are ignored — scopes stay bound by this CM's own partner policy.
     limits: Optional[Dict[str, Any]] = None
     template: Optional[str] = Field(None, max_length=255)
 

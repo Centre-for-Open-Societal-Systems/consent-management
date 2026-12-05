@@ -379,6 +379,11 @@ class VerificationService(BaseService):
             return await self._deny(
                 ReasonCode.purpose_mismatch, mismatch, now, ctx_hash, **log
             )
+        limit_refusal = self._subject_type_limit_refusal(parsed, artefact.subject_id_type)
+        if limit_refusal:
+            return await self._deny(
+                ReasonCode.subject_not_allowed, limit_refusal, now, ctx_hash, **log
+            )
 
         stored = artefact.grants or [
             {
@@ -792,6 +797,17 @@ class VerificationService(BaseService):
             valid_until=artefact.valid_until, policy_version=result.policy_version,
             evaluated_at=now,
         )
+
+    @staticmethod
+    def _subject_type_limit_refusal(parsed: ValidateRequest, subject_id_type: str) -> Optional[str]:
+        """A detail when the caller's terms (request_context.limits, sent by the
+        composite from the partner's use-case policy) do not allow the consent's
+        subject ID type; None when allowed or no such limit is given."""
+        ctx = parsed.request_context
+        allowed = (ctx.limits or {}).get("allowed_subject_id_types") if ctx and ctx.limits else None
+        if allowed and subject_id_type not in allowed:
+            return f"subject ID type '{subject_id_type}' is not allowed by the caller's terms"
+        return None
 
     @staticmethod
     def _purpose_mismatch(parsed: ValidateRequest, consent_purpose) -> Optional[str]:

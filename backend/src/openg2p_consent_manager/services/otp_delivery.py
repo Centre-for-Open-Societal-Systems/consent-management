@@ -23,9 +23,9 @@ against the resend cooldown and the per-request and per-subject budgets, so retr
 during an OAN slowdown cannot flood the farmer.
 
 Phone resolution: ``oan_phone_resolver = map`` reads ``oan_otp_phone_map`` (dev and
-staging test numbers). Production needs a resolver approved by the identity owner, for
-example a registry lookup of ``demographic_info.phone_number`` by FIN; plug it in at
-``resolve_phone``.
+staging test numbers); ``registry`` finds the farmer in the farmer registry and uses the
+phone registered there (``services/registry_lookup.py``), so a subject the registry does not
+know is never sent a code.
 """
 
 from __future__ import annotations
@@ -69,7 +69,17 @@ def _otp_error(status: int, reason: str, detail: str):
     return OtpError(status, reason, detail)
 
 
-def resolve_phone(subject_value: str, individual_id: str | None) -> str | None:
+async def resolve_phone(subject_value: str, individual_id: str | None) -> str | None:
+    if _config.oan_phone_resolver == "registry":
+        from .registry_lookup import RegistryLookupError, find_phone
+
+        if not _config.registry_lookup_ready:
+            raise _otp_error(500, "otp_resolver_unconfigured", "the registry lookup is not configured")
+        try:
+            return await find_phone(subject_value)
+        except RegistryLookupError as exc:
+            _logger.warning("OTP phone lookup failed: %s", exc)  # never the phone or the ID
+            raise _otp_error(503, "otp_lookup_unavailable", "the farmer registry cannot be reached") from exc
     if _config.oan_phone_resolver != "map":
         raise _otp_error(
             500, "otp_resolver_unsupported", "configured phone resolver is not available"
@@ -136,7 +146,7 @@ async def deliver_otp(request, code: str, individual_id: str | None = None) -> s
     if expires_at.tzinfo is None:
         expires_at = expires_at.replace(tzinfo=timezone.utc)
     now = datetime.now(timezone.utc)
-    phone = resolve_phone(request.subject_id_value, individual_id)
+    phone = await resolve_phone(request.subject_id_value, individual_id)
     if not phone:
         raise _otp_error(
             422, "otp_destination_unknown", "no phone number is registered for this subject"

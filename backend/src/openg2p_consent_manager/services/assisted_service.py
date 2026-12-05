@@ -209,7 +209,8 @@ class AssistedConsentService(BaseService):
 
     @staticmethod
     def _assisted_only(req: ConsentRequest) -> None:
-        """Evidence and staff verification belong to the assisted flow."""
+        """Submission and staff verification belong to the assisted flow. Evidence
+        may be uploaded to either kind of request."""
         if req.method == RequestMethod.otp.value:
             raise LifecycleError(
                 409, "an OTP request is confirmed with POST …/verify-otp, not submitted")
@@ -305,7 +306,6 @@ class AssistedConsentService(BaseService):
         req = await self.get_request(request_id, audience)
         if req is None:
             raise LifecycleError(404, "not_found")
-        self._assisted_only(req)
         if req.status != RequestStatus.pending.value:
             raise LifecycleError(409, f"request is '{req.status}'")
         self.evidence.require_store()

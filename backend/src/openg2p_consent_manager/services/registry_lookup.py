@@ -7,9 +7,9 @@ national (Fayda) ID, exactly as the staff search does. It needs no consent: the 
 decides who the code goes to, and the phone is never returned to the partner or logged.
 
 * Only a hit whose ``foundational_id`` equals the subject counts; the search itself is a text match.
-* The phone is the ``primary_phone_number`` display field of that hit, turned into the local
-  ``09XXXXXXXX`` / ``07XXXXXXXX`` form that both SMS transports accept.
-* No match, or a match without a usable phone, is ``None``; the caller answers
+* The phone is the ``primary_phone_number`` display field of that hit, exactly as the registry
+  holds it; each SMS transport puts it in the form its gateway wants.
+* No match, or a match without a phone, is ``None``; the caller answers
   ``otp_destination_unknown`` and no code is sent. A registry or Keycloak failure is an
   ``OtpError`` (``otp_lookup_unavailable``), never a guess.
 """
@@ -33,7 +33,6 @@ _logger = logging.getLogger(_config.logging_default_logger_name)
 #: Tests may inject an httpx transport (e.g. ``httpx.MockTransport``).
 _transport = None
 _token: dict = {"value": "", "expires": 0.0}
-_LOCAL_PHONE = re.compile(r"^0[79]\d{8}$")
 
 
 class RegistryLookupError(Exception):
@@ -43,14 +42,6 @@ class RegistryLookupError(Exception):
 def _digits(value) -> str:
     """The bare number of a national ID: ``FAN-1745…`` and ``1745…`` are the same person."""
     return re.sub(r"\D", "", str(value or ""))
-
-
-def local_phone(value) -> Optional[str]:
-    """``+2519…`` / ``2519…`` / ``09…`` as ``09XXXXXXXX``; anything else is not usable."""
-    digits = re.sub(r"\D", "", str(value or ""))
-    if digits.startswith("251") and len(digits) == 12:
-        digits = "0" + digits[3:]
-    return digits if _LOCAL_PHONE.match(digits) else None
 
 
 async def _bearer(client: httpx.AsyncClient) -> str:
@@ -122,5 +113,5 @@ async def find_phone(subject_value: str) -> Optional[str]:
         return None
     for field in hit.get("display_fields") or []:
         if field.get("field_name") == "primary_phone_number":
-            return local_phone(field.get("value"))
+            return str(field.get("value") or "").strip() or None
     return None

@@ -1,5 +1,5 @@
 from openg2p_fastapi_common.config import Settings as BaseSettings
-from pydantic import BaseModel
+from pydantic import BaseModel, model_validator
 from pydantic_settings import SettingsConfigDict
 
 from . import __version__
@@ -324,6 +324,27 @@ class Settings(BaseSettings):
             and self.registry_lookup_api_url
             and self.registry_lookup_register_id
         )
+
+    @model_validator(mode="after")
+    def _registry_resolver_is_configured(self):
+        # Fail at start, not on the first OTP: a registry resolver with a setting missing
+        # would otherwise answer 500 otp_resolver_unconfigured to the first consent request.
+        if self.oan_phone_resolver == "registry" and not self.registry_lookup_ready:
+            missing = [
+                name
+                for name in (
+                    "registry_lookup_token_url",
+                    "registry_lookup_client_id",
+                    "registry_lookup_client_secret",
+                    "registry_lookup_api_url",
+                    "registry_lookup_register_id",
+                )
+                if not getattr(self, name)
+            ]
+            raise ValueError(
+                "oan_phone_resolver is 'registry' but these settings are empty: " + ", ".join(missing)
+            )
+        return self
 
     @property
     def oan_otp_phones(self) -> dict:

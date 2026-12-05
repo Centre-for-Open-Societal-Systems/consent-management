@@ -33,6 +33,8 @@ _logger = logging.getLogger(_config.logging_default_logger_name)
 #: Tests may inject an httpx transport (e.g. ``httpx.MockTransport``).
 _transport = None
 _token: dict = {"value": "", "expires": 0.0}
+#: Fixed sender in the search envelope, as the registry's own internal search calls do.
+_SENDER = {"sender_app_mnemonic": "consent_manager", "sender_app_url": "http://consent-manager"}
 
 
 class RegistryLookupError(Exception):
@@ -74,8 +76,7 @@ async def find_phone(subject_value: str) -> Optional[str]:
         "request_header": {
             "request_id": str(uuid.uuid4()),
             "request_timestamp": datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
-            "sender_app_mnemonic": "consent_manager",
-            "sender_app_url": _config.registry_lookup_sender_url,
+            **_SENDER,
         },
         "request_body": {
             "pagination_request": {"current_page": 1, "page_size": 10, "search_text": wanted},

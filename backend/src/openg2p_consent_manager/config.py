@@ -313,7 +313,6 @@ class Settings(BaseSettings):
     registry_lookup_client_secret: str = ""  # secret
     registry_lookup_api_url: str = ""  # registry staff API base, e.g. http://farmer-registry-staff-portal-api.farmer
     registry_lookup_register_id: str = ""  # the farmer register to search
-    registry_lookup_sender_url: str = ""  # our own URL, sent as sender_app_url
     registry_lookup_timeout_seconds: float = 5.0
 
     @property

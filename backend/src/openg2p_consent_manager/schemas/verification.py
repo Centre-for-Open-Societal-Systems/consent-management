@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from .common import ReasonCode, SubjectId
 
@@ -91,6 +91,17 @@ class RequestContext(BaseModel):
     # The use the caller is about to make ({"code": ...}). Its code must equal
     # the consent's purpose code (else deny purpose_mismatch).
     purpose: Optional[Dict[str, Any]] = None
+    # Caller terms sent by the agri composite (upstream contract): the purpose
+    # as a plain code string, the use case's limits and its name@major label.
+    # The purpose is read as {"code": ...}; limits and template are accepted
+    # and ignored — scopes stay bound by this CM's own partner policy.
+    limits: Optional[Dict[str, Any]] = None
+    template: Optional[str] = Field(None, max_length=255)
+
+    @field_validator("purpose", mode="before")
+    @classmethod
+    def _purpose_code(cls, v):
+        return {"code": v} if isinstance(v, str) and v else v
 
 
 class ValidateRequest(BaseModel):

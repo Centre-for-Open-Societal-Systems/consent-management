@@ -36,7 +36,6 @@ know is never sent a code.
 from __future__ import annotations
 
 import logging
-import re
 from datetime import datetime, timezone
 
 from ..config import Settings
@@ -56,20 +55,16 @@ _config = Settings.get_config()
 _logger = logging.getLogger(_config.logging_default_logger_name)
 
 
-_HEADER_NAME = re.compile(r"^[A-Za-z0-9-]+$")
-_SCHEME_WORD = re.compile(r"^[A-Za-z0-9._-]*$")
-
-
 class _CustomAuthClient(OanClient):
     """The vendored client, with the credential sent as ``oan_auth_header`` and ``oan_auth_scheme``.
 
-    The vendored client always sends ``Authorization: Bearer <token>``. A Frappe app reads
+    With the defaults this is the vendored client's own ``Authorization: Bearer <token>``. A Frappe app reads
     ``Bearer`` as OAuth and wants ``token <key>:<secret>``; a gateway may want its own header.
     Kept here so ``oan_client/`` stays a verbatim copy of the messaging repository's client.
     """
 
-    def __init__(self, config: ClientConfig, header: str, scheme: str, **kwargs) -> None:
-        super().__init__(config, **kwargs)
+    def __init__(self, config: ClientConfig, header: str, scheme: str, transport=None) -> None:
+        super().__init__(config, transport=transport)
         self._http.headers.pop("Authorization", None)
         value = config.token.reveal()
         self._http.headers[header] = f"{scheme} {value}" if scheme else value
@@ -166,9 +161,6 @@ async def deliver_otp(request, code: str, individual_id: str | None = None) -> s
         raise _otp_error(500, "otp_delivery_misconfigured", "8028 delivery is not configured")
     if not direct and (not _config.oan_base_url or not _config.oan_token):
         raise _otp_error(500, "otp_delivery_misconfigured", "OAN delivery is not configured")
-    header, scheme = _config.oan_auth_header, _config.oan_auth_scheme
-    if not direct and not (_HEADER_NAME.fullmatch(header) and _SCHEME_WORD.fullmatch(scheme)):
-        raise _otp_error(500, "otp_delivery_misconfigured", "OAN delivery is not configured")
     transaction = str(request.id)
     expires_at = request.otp_expires_at
     if expires_at.tzinfo is None:
@@ -207,11 +199,9 @@ async def deliver_otp(request, code: str, individual_id: str | None = None) -> s
             500, "otp_delivery_misconfigured", "OAN delivery is not configured"
         ) from None
     try:
-        kwargs = {"transport": _transport} if _transport is not None else {}
-        if (header, scheme) == ("Authorization", "Bearer"):
-            client = OanClient(cfg, **kwargs)
-        else:
-            client = _CustomAuthClient(cfg, header, scheme, **kwargs)
+        client = _CustomAuthClient(
+            cfg, _config.oan_auth_header, _config.oan_auth_scheme, transport=_transport
+        )
         async with client:
             submission = await client.submit(delivery)
     except OanRejected as exc:

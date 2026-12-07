@@ -4,6 +4,11 @@ Two interchangeable transports, chosen by configuration: ``oan_delivery_enabled`
 Messaging Service) or ``sms8028_enabled`` (the 8028 gateway itself, ``services/sms8028.py``).
 Both on is refused: the code would be sent twice. Everything below applies to both.
 
+``oan_auth_header`` and ``oan_auth_scheme`` say how ``oan_token`` is sent. The defaults
+(``Authorization: Bearer``) are the OAN Messaging Service; ``token`` with
+``oan_token = "<key>:<secret>"`` is a Frappe API key (the OAN Campaigns app); another header
+with an empty scheme is a gateway key. Changing the credential is configuration, not code.
+
 Without it, the OTP providers only write the code to the service log (development). With
 ``oan_delivery_enabled`` every issued code is sent as one SMS:
 
@@ -48,6 +53,21 @@ from .sms_length import fits_one_sms
 
 _config = Settings.get_config()
 _logger = logging.getLogger(_config.logging_default_logger_name)
+
+
+class _CustomAuthClient(OanClient):
+    """The vendored client, with the credential sent as ``oan_auth_header`` and ``oan_auth_scheme``.
+
+    With the defaults this is the vendored client's own ``Authorization: Bearer <token>``. A Frappe app reads
+    ``Bearer`` as OAuth and wants ``token <key>:<secret>``; a gateway may want its own header.
+    Kept here so ``oan_client/`` stays a verbatim copy of the messaging repository's client.
+    """
+
+    def __init__(self, config: ClientConfig, header: str, scheme: str, transport=None) -> None:
+        super().__init__(config, transport=transport)
+        self._http.headers.pop("Authorization", None)
+        value = config.token.reveal()
+        self._http.headers[header] = f"{scheme} {value}" if scheme else value
 
 TEXT = (
     "OAN: {code} is your code to allow {partner} to use your registry data. "
@@ -179,7 +199,9 @@ async def deliver_otp(request, code: str, individual_id: str | None = None) -> s
             500, "otp_delivery_misconfigured", "OAN delivery is not configured"
         ) from None
     try:
-        client = OanClient(cfg, transport=_transport) if _transport is not None else OanClient(cfg)
+        client = _CustomAuthClient(
+            cfg, _config.oan_auth_header, _config.oan_auth_scheme, transport=_transport
+        )
         async with client:
             submission = await client.submit(delivery)
     except OanRejected as exc:

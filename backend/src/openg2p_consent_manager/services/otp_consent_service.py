@@ -1,7 +1,8 @@
 """OTP consent: the partner raises a consent request, the CM sends the subject
 a one-time code at once, the subject tells the partner the code and the
 partner submits it. A correct code grants the consent immediately — no
-evidence upload and no staff verification (that is the assisted flow).
+staff verification (that is the assisted flow). A document uploaded to the
+request is optional; its kind is recorded in the consent's ``assurance``.
 
 Built on the partner portal's assisted requests: the same request model, the
 same policy checks when the request is raised (``AssistedConsentService``),
@@ -25,6 +26,7 @@ from ..models import (
     ArtefactStatus,
     AuthContext,
     ConsentArtefact,
+    ConsentEvidence,
     ConsentRequest,
     Partner,
     PartnerStatus,
@@ -241,9 +243,16 @@ class OtpConsentService(BaseService):
             session.add(ctx)
             await session.flush()
 
+            kinds = (
+                await session.execute(
+                    select(ConsentEvidence.kind)
+                    .where(ConsentEvidence.consent_request_id == req.id)
+                    .distinct()
+                )
+            ).scalars().all()
             assurance = {
                 "method": RequestMethod.otp.value,
-                "evidence": [],
+                "evidence": sorted(set(kinds)),
                 "verified_by": None,
                 "verified_at": now.isoformat(),
                 "subject_authenticated": True,

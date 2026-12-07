@@ -4,6 +4,11 @@ Two interchangeable transports, chosen by configuration: ``oan_delivery_enabled`
 Messaging Service) or ``sms8028_enabled`` (the 8028 gateway itself, ``services/sms8028.py``).
 Both on is refused: the code would be sent twice. Everything below applies to both.
 
+``oan_auth_header`` and ``oan_auth_scheme`` say how ``oan_token`` is sent. The defaults
+(``Authorization: Bearer``) are the OAN Messaging Service; ``token`` with
+``oan_token = "<key>:<secret>"`` is a Frappe API key (the OAN Campaigns app); another header
+with an empty scheme is a gateway key. Changing the credential is configuration, not code.
+
 Without it, the OTP providers only write the code to the service log (development). With
 ``oan_delivery_enabled`` every issued code is sent as one SMS:
 
@@ -31,6 +36,7 @@ know is never sent a code.
 from __future__ import annotations
 
 import logging
+import re
 from datetime import datetime, timezone
 
 from ..config import Settings
@@ -48,6 +54,25 @@ from .sms_length import fits_one_sms
 
 _config = Settings.get_config()
 _logger = logging.getLogger(_config.logging_default_logger_name)
+
+
+_HEADER_NAME = re.compile(r"^[A-Za-z0-9-]+$")
+_SCHEME_WORD = re.compile(r"^[A-Za-z0-9._-]*$")
+
+
+class _CustomAuthClient(OanClient):
+    """The vendored client, with the credential sent as ``oan_auth_header`` and ``oan_auth_scheme``.
+
+    The vendored client always sends ``Authorization: Bearer <token>``. A Frappe app reads
+    ``Bearer`` as OAuth and wants ``token <key>:<secret>``; a gateway may want its own header.
+    Kept here so ``oan_client/`` stays a verbatim copy of the messaging repository's client.
+    """
+
+    def __init__(self, config: ClientConfig, header: str, scheme: str, **kwargs) -> None:
+        super().__init__(config, **kwargs)
+        self._http.headers.pop("Authorization", None)
+        value = config.token.reveal()
+        self._http.headers[header] = f"{scheme} {value}" if scheme else value
 
 TEXT = (
     "OAN: {code} is your code to allow {partner} to use your registry data. "
@@ -141,6 +166,9 @@ async def deliver_otp(request, code: str, individual_id: str | None = None) -> s
         raise _otp_error(500, "otp_delivery_misconfigured", "8028 delivery is not configured")
     if not direct and (not _config.oan_base_url or not _config.oan_token):
         raise _otp_error(500, "otp_delivery_misconfigured", "OAN delivery is not configured")
+    header, scheme = _config.oan_auth_header, _config.oan_auth_scheme
+    if not direct and not (_HEADER_NAME.fullmatch(header) and _SCHEME_WORD.fullmatch(scheme)):
+        raise _otp_error(500, "otp_delivery_misconfigured", "OAN delivery is not configured")
     transaction = str(request.id)
     expires_at = request.otp_expires_at
     if expires_at.tzinfo is None:
@@ -179,7 +207,11 @@ async def deliver_otp(request, code: str, individual_id: str | None = None) -> s
             500, "otp_delivery_misconfigured", "OAN delivery is not configured"
         ) from None
     try:
-        client = OanClient(cfg, transport=_transport) if _transport is not None else OanClient(cfg)
+        kwargs = {"transport": _transport} if _transport is not None else {}
+        if (header, scheme) == ("Authorization", "Bearer"):
+            client = OanClient(cfg, **kwargs)
+        else:
+            client = _CustomAuthClient(cfg, header, scheme, **kwargs)
         async with client:
             submission = await client.submit(delivery)
     except OanRejected as exc:

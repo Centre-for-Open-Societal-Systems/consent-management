@@ -294,6 +294,12 @@ class Settings(BaseSettings):
     oan_delivery_enabled: bool = False
     oan_base_url: str = ""  # e.g. https://oan-messaging.<env>  (no path)
     oan_token: str = ""  # caller credential from the OAN operator; secret
+    # How oan_token is sent: `<oan_auth_header>: <oan_auth_scheme> <oan_token>`. The defaults,
+    # `Authorization: Bearer <token>`, are the OAN Messaging Service. Examples:
+    #   Frappe API key and secret (OAN Campaigns app): scheme "token", oan_token "<key>:<secret>"
+    #   a gateway key (APISIX key-auth): header "apikey", scheme "" (the value alone)
+    oan_auth_header: str = "Authorization"
+    oan_auth_scheme: str = "Bearer"
     oan_ca_bundle: str = ""  # optional CA bundle path for the OAN API
     oan_timeout_seconds: float = 5.0
     oan_max_attempts: int = 2  # client retries, same key and body

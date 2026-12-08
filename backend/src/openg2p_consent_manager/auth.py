@@ -6,10 +6,13 @@ client block, and ``require_role`` gates admin endpoints. Service-to-service
 callers (client-credentials tokens) authenticate the same way and are detected
 by the absence of an ``email`` claim.
 """
+import hashlib
 import logging
+import time
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional
 
+import httpx
 import jwt
 from fastapi import Depends, Header, HTTPException, status
 
@@ -104,6 +107,57 @@ def _identity_from_claims(claims: dict) -> CallerIdentity:
     )
 
 
+_userinfo_cache: Dict[str, tuple] = {}  # sha256(token) -> (expires_monotonic, claims)
+
+
+async def _userinfo_claims(token: str, sub: Optional[str]) -> dict:
+    """Claims from the issuer's userinfo endpoint for this (already verified)
+    bearer token. eSignet answers with a signed JWT (or plain JSON); the HTTPS
+    answer vouches for it and ``sub`` must match the token's. Cached briefly."""
+    key = hashlib.sha256(token.encode()).hexdigest()
+    hit = _userinfo_cache.get(key)
+    if hit and hit[0] > time.monotonic():
+        return hit[1]
+    try:
+        async with httpx.AsyncClient(timeout=_config.auth_userinfo_timeout_seconds) as client:
+            r = await client.get(
+                _config.auth_userinfo_url, headers={"Authorization": f"Bearer {token}"}
+            )
+    except httpx.HTTPError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Could not reach the userinfo endpoint: {exc}",
+        )
+    if r.status_code in (401, 403):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="Userinfo rejected the token"
+        )
+    if r.status_code != 200:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Userinfo failed: HTTP {r.status_code}",
+        )
+    try:
+        if "jwt" in r.headers.get("content-type", ""):
+            info = jwt.decode(r.text.strip(), options={"verify_signature": False})
+        else:
+            info = r.json()
+    except (jwt.PyJWTError, ValueError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY, detail=f"Invalid userinfo answer: {exc}"
+        )
+    if sub and info.get("sub") and info["sub"] != sub:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="Userinfo is for another subject"
+        )
+    _userinfo_cache[key] = (time.monotonic() + _config.auth_userinfo_cache_seconds, info)
+    if len(_userinfo_cache) > 1024:  # drop expired entries
+        now = time.monotonic()
+        for k in [k for k, v in _userinfo_cache.items() if v[0] <= now]:
+            _userinfo_cache.pop(k, None)
+    return info
+
+
 async def current_identity(
     authorization: Optional[str] = Header(default=None, alias="Authorization"),
 ) -> CallerIdentity:
@@ -119,11 +173,24 @@ async def current_identity(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="Missing bearer token"
         )
-    claims = _verify_token(authorization[len("Bearer ") :])
+    token = authorization[len("Bearer ") :]
+    claims = _verify_token(token)
     if not (claims.get("sub") or claims.get("preferred_username")):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="Token missing subject"
         )
+    # eSignet access tokens have no national ID: resolve it from /userinfo.
+    if _config.auth_userinfo_url and not (
+        claims.get("subject_id_value") or claims.get("preferred_username")
+    ):
+        info = await _userinfo_claims(token, claims.get("sub"))
+        national_id = info.get(_config.subject_auth_subject_claim)
+        if national_id:
+            claims = {
+                **claims,
+                "subject_id_value": str(national_id),
+                "name": claims.get("name") or info.get("name"),
+            }
     return _identity_from_claims(claims)
 
 

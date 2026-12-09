@@ -216,6 +216,11 @@ class Settings(BaseSettings):
     # controller from the token's own `aud` instead of denying (malformed_object). Registries
     # that do not send data_controller yet need this; remove it once they are up to date.
     receipt_controller_from_aud: bool = False
+    # TEMPORARY: strip the "<data_controller>." prefix from the effective scopes returned for a
+    # consent token (e.g. "farmer-registry.farm_details" -> "farm_details"). Registries filter
+    # their records by exact field name, so a prefixed scope matches nothing and every field is
+    # dropped. Remove once the registries accept prefixed scopes.
+    receipt_strip_controller_prefix: bool = False
     receipt_status_cache_ttl_seconds: int = 10
     receipt_jwks_cache_ttl_seconds: int = 300
     # Minimum interval between JWKS refetches for one issuer on an unknown kid.

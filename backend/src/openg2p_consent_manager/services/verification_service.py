@@ -666,6 +666,15 @@ class VerificationService(BaseService):
                 result.reason, result.detail, now, ctx_hash, partner_id=partner.id,
                 policy_version=result.policy_version, **log,
             )
+        if _config.receipt_strip_controller_prefix:
+            # TEMPORARY: the registry matches scopes against bare record field names, so hand it
+            # "farm_details" and not "farmer-registry.farm_details". The policy check above has
+            # already run on the prefixed scopes. Remove with receipt_strip_controller_prefix once
+            # registries accept prefixed scopes.
+            prefix = f"{controller}."
+            result.effective_scopes = sorted({
+                s[len(prefix):] if s.startswith(prefix) else s for s in result.effective_scopes
+            })
         # 5. The normal decision; the artefact lives no longer than the token.
         return await self._permit(
             obj, grant, partner, result, now, ctx_hash,

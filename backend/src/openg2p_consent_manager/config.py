@@ -212,6 +212,10 @@ class Settings(BaseSettings):
     trusted_receipt_issuers: list[TrustedReceiptIssuer] = []
     # Check each consent token's status at its issuer: always | never.
     receipt_status_check: str = "always"
+    # TEMPORARY: when a registry presents a consent token without data_controller, take the
+    # controller from the token's own `aud` instead of denying (malformed_object). Registries
+    # that do not send data_controller yet need this; remove it once they are up to date.
+    receipt_controller_from_aud: bool = False
     receipt_status_cache_ttl_seconds: int = 10
     receipt_jwks_cache_ttl_seconds: int = 300
     # Minimum interval between JWKS refetches for one issuer on an unknown kid.

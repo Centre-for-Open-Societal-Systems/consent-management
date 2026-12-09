@@ -509,6 +509,12 @@ class VerificationService(BaseService):
         iss = claims.get("iss")
         jti = claims.get("jti") if isinstance(claims.get("jti"), str) else None
         controller = parsed.data_controller
+        if not controller and _config.receipt_controller_from_aud:
+            # TEMPORARY: registries that do not send data_controller yet. The audience check
+            # below then compares the token's aud with itself, so it no longer ties the token to
+            # the calling registry. Remove with receipt_controller_from_aud once registries send it.
+            aud = claims.get("aud")
+            controller = aud if isinstance(aud, str) and aud else None
         log = {"jti": jti, "data_controller": controller,
                "receipt_jti": jti, "receipt_issuer": iss if isinstance(iss, str) else None}
 

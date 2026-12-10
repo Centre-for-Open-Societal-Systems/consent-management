@@ -5,8 +5,8 @@ service (or vendor it) and wire it to that service's own configuration and outbo
 
 What it guarantees:
 
-* Calls only the accepted endpoints: ``POST /api/v1/messages/sms``,
-  ``POST /api/v1/messages/telegram`` and ``GET /api/v1/messages/{id}``.
+* Calls only the accepted endpoints: ``POST /v1/messages/sms``,
+  ``POST /v1/messages/telegram`` and ``GET /v1/messages/{id}``.
 * Every submission carries a caller-chosen ``Idempotency-Key``, kept separate from
   ``source_reference``. The request body is serialized **once**, and every retry resends
   the identical bytes with the identical key: same text, recipient, purpose and expiry.
@@ -54,7 +54,7 @@ import httpx
 log = logging.getLogger("oan_client")
 
 CONTRACT_VERSION = "3.0.0"
-API_PREFIX = "/api/v1/messages"
+API_PREFIX = "/v1/messages"
 IDEMPOTENCY_KEY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:\-]{7,127}$")
 SOURCE_REFERENCE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:\-]{0,127}$")
 PURPOSES = frozenset({"otp", "transactional", "alert", "broadcast"})
@@ -543,7 +543,7 @@ class OanClient:
     # ------------------------------------------------------------------ status
 
     async def get_status(self, message_id: str) -> MessageStatus:
-        """``GET /api/v1/messages/{id}``. Read-only, so uncertain outcomes are retried
+        """``GET /v1/messages/{id}``. Read-only, so uncertain outcomes are retried
         (bounded). Never triggers a submission."""
         if not re.fullmatch(r"[0-9a-fA-F-]{36}", message_id):
             raise ValueError("message_id must be a UUID")

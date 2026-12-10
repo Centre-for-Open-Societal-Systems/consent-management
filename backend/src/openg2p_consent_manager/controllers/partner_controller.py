@@ -17,6 +17,7 @@ from ..schemas.partner import (
 )
 from ..services import (
     PartnerConflict,
+    PartnerInvalid,
     PartnerService,
     PolicyNotResubmittable,
     PolicyPending,
@@ -136,10 +137,16 @@ class PartnerController(BaseController):
 
     async def create_partner(self, data: PartnerCreate):
         # A binding is created active; partner identity onboarding is PM's job.
-        # 409 if (audience, controller_id) is already bound, or if the audience's
-        # other bindings use a different partner_mgmt_id.
+        # 422 if a new audience names no partner_mgmt_id; 409 if (audience,
+        # controller_id) is already bound, or if the audience's other bindings use
+        # a different partner_mgmt_id.
         try:
             partner = await self.partners.create_partner(data)
+        except PartnerInvalid as exc:
+            return JSONResponse(
+                status_code=422,
+                content={"error": "invalid", "field": exc.field, "detail": exc.detail},
+            )
         except PartnerConflict as exc:
             return JSONResponse(
                 status_code=409, content={"error": "conflict", "detail": exc.detail}

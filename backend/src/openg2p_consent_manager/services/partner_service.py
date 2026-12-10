@@ -28,6 +28,15 @@ class PartnerConflict(Exception):
         self.detail = detail
 
 
+class PartnerInvalid(Exception):
+    """A binding request is missing required data (HTTP 422)."""
+
+    def __init__(self, field: str, detail: str):
+        super().__init__(detail)
+        self.field = field
+        self.detail = detail
+
+
 class PolicyPending(Exception):
     """A widening was saved while another version awaits approval (HTTP 409)."""
 
@@ -119,9 +128,9 @@ class PartnerService(BaseService):
         The same audience may be bound to several controllers (one binding and
         policy per controller). All bindings of one audience share its PM
         reference: a new binding inherits ``partner_mgmt_id`` from the existing
-        ones when omitted, and may not name a different one. Raises
-        PartnerConflict on a duplicate (audience, controller) or a PM-reference
-        mismatch.
+        ones when omitted, and may not name a different one. A new audience
+        must name it (PartnerInvalid). Raises PartnerConflict on a duplicate
+        (audience, controller) or a PM-reference mismatch.
         """
         async with async_session()() as session:
             result = await session.execute(
@@ -134,6 +143,11 @@ class PartnerService(BaseService):
                     f"'{data.controller_id}'"
                 )
             partner_mgmt_id = data.partner_mgmt_id
+            if not siblings and partner_mgmt_id is None:
+                raise PartnerInvalid(
+                    "partner_mgmt_id",
+                    "partner_mgmt_id is required for a new partner (audience)",
+                )
             if siblings:
                 existing_ref = siblings[0].partner_mgmt_id
                 if partner_mgmt_id is None:

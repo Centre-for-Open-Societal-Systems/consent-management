@@ -12,6 +12,7 @@ from .otp_publisher import OtpPublisher
 from .otp_service import OtpError, OtpService
 from .partner_service import (
     PartnerConflict,
+    PartnerInvalid,
     PartnerService,
     PolicyNotResubmittable,
     PolicyPending,
@@ -30,6 +31,7 @@ __all__ = [
     "WebhookError",
     "PartnerService",
     "PartnerConflict",
+    "PartnerInvalid",
     "PolicyPending",
     "PolicyNotResubmittable",
     "PolicyService",

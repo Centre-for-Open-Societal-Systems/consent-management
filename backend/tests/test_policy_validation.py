@@ -10,8 +10,9 @@ CONTROLLER = "farmer-registry"
 
 @pytest.fixture
 def binding(call):
+    audience = f"val-{uuid.uuid4().hex[:8]}"
     status, body = call("POST", "/consent/v1/partners", json={
-        "audience": f"val-{uuid.uuid4().hex[:8]}", "controller_id": CONTROLLER,
+        "audience": audience, "controller_id": CONTROLLER, "partner_mgmt_id": audience,
     })
     assert status == 201, body
     return body["id"]

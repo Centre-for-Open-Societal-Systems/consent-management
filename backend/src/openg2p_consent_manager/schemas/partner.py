@@ -1,10 +1,11 @@
 from datetime import datetime
-from typing import List, Optional
+from typing import Annotated, List, Optional
 
 from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    StringConstraints,
     ValidationInfo,
     computed_field,
     field_validator,
@@ -60,15 +61,24 @@ def _clean_list(values: List[str]) -> List[str]:
 # One partner (audience) may have several bindings, one per data controller; each
 # binding carries its own versioned policy.
 class PartnerCreate(BaseModel):
+    # Values are trimmed first, so a field of only spaces counts as empty.
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     # Reference to the Partner-Management partner whose keys verify this partner's
-    # consent objects. When omitted, CM uses the PM ref of the audience's existing
-    # bindings, else falls back to `audience`.
+    # consent objects. Required for a new audience; when omitted for an audience
+    # that already has bindings, CM uses the PM ref of those bindings.
     partner_mgmt_id: Optional[str] = Field(None, max_length=255)
     audience: str = Field(..., min_length=1, max_length=255)
     # Unique per audience: (audience, controller_id) identifies the binding.
     controller_id: str = Field(..., min_length=1, max_length=255)
     # Optional display label (identity is authoritative in Partner Management).
     name: Optional[str] = Field(None, max_length=255)
+
+    @field_validator("partner_mgmt_id", "name")
+    @classmethod
+    def _blank_is_unset(cls, value: Optional[str]) -> Optional[str]:
+        # Already trimmed; an empty optional value means "not given".
+        return value or None
 
 
 class PartnerUpdate(BaseModel):
@@ -77,8 +87,11 @@ class PartnerUpdate(BaseModel):
     name: Optional[str] = None
     # This binding only. One of PARTNER_STATUSES.
     status: Optional[PartnerStatus] = None
-    # Partner identity: applied to every binding of the audience.
-    partner_mgmt_id: Optional[str] = None
+    # Partner identity: applied to every binding of the audience. Trimmed, and
+    # may not be blank when given.
+    partner_mgmt_id: Optional[
+        Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
+    ] = None
 
     @field_validator("status", mode="before")
     @classmethod

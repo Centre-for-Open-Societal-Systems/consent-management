@@ -135,6 +135,17 @@ class Settings(BaseSettings):
     auth_jwks_url: str = ""  # usually issuer + /protocol/openid-connect/certs
     auth_audience: str = ""  # optional; empty disables the audience check
     auth_algorithms: list[str] = ["RS256", "ES256", "EdDSA"]
+    # eSignet access tokens carry only sub/aud/iss/exp/iat/client_id; the national
+    # ID (subject_auth_subject_claim, e.g. individual_id) lives on /userinfo. When
+    # set, a bearer token without subject_id_value/preferred_username is resolved
+    # through this endpoint. Empty → disabled (token claims only). Must be https.
+    auth_userinfo_url: str = ""  # e.g. https://esignet.<domain>/v1/esignet/oidc/userinfo
+    # How long a token's resolved national ID is reused without asking userinfo again
+    # (never past the token's exp). A token revoked at the issuer keeps working for at
+    # most this long; 0 disables the cache.
+    auth_userinfo_cache_seconds: int = 60
+    auth_userinfo_cache_max_entries: int = 1024
+    auth_userinfo_timeout_seconds: float = 10.0
     # Role (realm- or client-scoped) required for partner/policy admin endpoints.
     auth_admin_role: str = "CONSENT_MANAGER_ADMIN"
     # Default subject id-type when a token omits the subject_id_type claim.
@@ -359,6 +370,13 @@ class Settings(BaseSettings):
             raise ValueError(
                 "oan_phone_resolver is 'registry' but these settings are empty: " + ", ".join(missing)
             )
+        return self
+
+    @model_validator(mode="after")
+    def _userinfo_url_is_https(self):
+        # The userinfo JWT is not signature-verified; only TLS vouches for it.
+        if self.auth_userinfo_url and not self.auth_userinfo_url.lower().startswith("https://"):
+            raise ValueError("auth_userinfo_url must be an https:// URL")
         return self
 
     @property

@@ -45,15 +45,29 @@ pipeline {
                     set -eu
                     bash -n ci/build-push.sh
                     bash -n ci/deploy-dev.sh
-                    python3 -m py_compile ci/manifest_guard.py ci/image_names.py
+                    bash -n ci/check_promotion.sh
+                    python3 -m py_compile ci/manifest_guard.py ci/image_names.py ci/promote_main.py
                     python3 -m unittest discover -s ci -p 'test_*.py' -v
                 '''
             }
         }
 
+        stage('Promotion path') {
+            // develop -> staging -> main only (ci/check_promotion.sh); a pull request from elsewhere fails here.
+            when { changeRequest() }
+            steps {
+                // A fork's branch may be called staging too: only this repository's branches count.
+                withEnv(["PROMOTION_HEAD=${env.CHANGE_FORK ? 'fork' : env.CHANGE_BRANCH}"]) {
+                    sh 'bash ci/check_promotion.sh pull-request "$CHANGE_TARGET" "$PROMOTION_HEAD"'
+                }
+            }
+        }
+
         stage('Build & Push') {
-            // Every push builds and pushes all four images under one tag,
+            // Every push except main builds and pushes all four images under one tag,
             // <version>-<branch>.<build>. Missing ECR repositories are created.
+            // main never builds: 'Publish from main' tags the images staging built.
+            when { not { branch 'main' } }
             steps {
                 script {
                     env.IMAGE_TAG = sh(returnStdout: true,
@@ -78,6 +92,35 @@ pipeline {
             post {
                 always {
                     sh "docker logout ${ECR_REGISTRY} || true"
+                }
+            }
+        }
+
+        stage('Publish from main') {
+            // main publishes the API, UI and sanity images staging (UAT) ran, never a rebuild: ci/check_promotion.sh
+            // requires main's tree to be the tree of a staging commit, then ci/promote_main.py finds, among the
+            // newest <version>-staging.* images, the one whose revision label has that tree and adds the immutable
+            // tag main-<commit12> to the same manifest (same digest). It deploys nothing: Commons runs these images
+            // when oan-helm pins the references in .build/main-images.json and its gated Helm job delivers them.
+            when { allOf { branch 'main'; not { changeRequest() } } }
+            steps {
+                sh 'bash ci/check_promotion.sh main'
+                withCredentials([[$class: 'AmazonWebServicesCredentialsBinding', credentialsId: 'aws-ecr-creds']]) {
+                    sh '''
+                        set -eu
+                        staging=$(python3 ci/image_names.py tag staging 1)
+                        prefix=${staging%1}
+                        images=""
+                        for name in consent-manager-api consent-manager-ui consent-manager-sanity; do
+                            images="$images $(python3 ci/image_names.py repository "$name")@prefix:$prefix"
+                        done
+                        python3 ci/promote_main.py promote --out .build/main-images.json $images
+                    '''
+                }
+                archiveArtifacts artifacts: 'reports/release.json, .build/main-images.json', fingerprint: true
+                script {
+                    currentBuild.description = 'main ' + sh(returnStdout: true, script: 'git rev-parse --short=12 HEAD').trim() +
+                        ': images published by digest; pin them in oan-helm (.build/main-images.json)'
                 }
             }
         }

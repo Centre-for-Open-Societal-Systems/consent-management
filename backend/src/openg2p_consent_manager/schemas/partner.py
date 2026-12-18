@@ -56,14 +56,23 @@ def _clean_list(values: List[str]) -> List[str]:
     return out
 
 
+# !!! TEMPORARY — REMOVE WHEN MOVING TO THE LATEST CONSENT MANAGER !!!
+# str_strip_whitespace + min_length=1 on partner_mgmt_id below stop a blank or
+# whitespace PM reference from being stored (it breaks key lookup for every
+# consent of the partner). Upstream OpenG2P/consent-manager has no CM-side
+# partner records, so this goes away with the migration.
+
+
 # A "partner" here is CM's policy *binding* (PM owns the partner identity/keys).
 # One partner (audience) may have several bindings, one per data controller; each
 # binding carries its own versioned policy.
 class PartnerCreate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)  # TEMPORARY, see above
+
     # Reference to the Partner-Management partner whose keys verify this partner's
     # consent objects. When omitted, CM uses the PM ref of the audience's existing
     # bindings, else falls back to `audience`.
-    partner_mgmt_id: Optional[str] = Field(None, max_length=255)
+    partner_mgmt_id: Optional[str] = Field(None, min_length=1, max_length=255)
     audience: str = Field(..., min_length=1, max_length=255)
     # Unique per audience: (audience, controller_id) identifies the binding.
     controller_id: str = Field(..., min_length=1, max_length=255)
@@ -72,13 +81,13 @@ class PartnerCreate(BaseModel):
 
 
 class PartnerUpdate(BaseModel):
-    model_config = ConfigDict(use_enum_values=True)
+    model_config = ConfigDict(use_enum_values=True, str_strip_whitespace=True)
 
     name: Optional[str] = None
     # This binding only. One of PARTNER_STATUSES.
     status: Optional[PartnerStatus] = None
     # Partner identity: applied to every binding of the audience.
-    partner_mgmt_id: Optional[str] = None
+    partner_mgmt_id: Optional[str] = Field(None, min_length=1, max_length=255)
 
     @field_validator("status", mode="before")
     @classmethod

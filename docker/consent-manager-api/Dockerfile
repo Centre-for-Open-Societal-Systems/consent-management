@@ -1,10 +1,8 @@
 FROM python:3.12-slim-bookworm
 
 # External OpenG2P framework ref. Override via build-arg / CI input.
-# Pinned to a commit with openg2p_fastapi_common.utils.crypto, which the code
-# imports (tag 1.2.0 has it under openg2p_fastapi_common.crypto instead, so the
-# service would not start). This is develop as CI resolved it on 2026-10-16.
-ARG FASTAPI_COMMON_REF=164f07f7e7f38944b60cb1528d2582d025b830b5
+# Pinned to the release tag upstream uses (code imports openg2p_fastapi_common.crypto).
+ARG FASTAPI_COMMON_REF=1.4.0
 
 # Only git is needed (to pip-install the framework from GitHub). All Python deps
 # ship prebuilt wheels — no compiler/headers required.

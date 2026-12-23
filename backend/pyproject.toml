@@ -16,7 +16,7 @@ classifiers = [
   "Operating System :: OS Independent",
 ]
 dependencies = [
-  "openg2p-fastapi-common >=1.1.4",
+  "openg2p-fastapi-common >=1.3.0",
   "asyncpg",
   # SQLAlchemy 2.1 made greenlet optional, so an unpinned resolve pulled 2.1
   # without it and the API died at import ("requires the greenlet library").

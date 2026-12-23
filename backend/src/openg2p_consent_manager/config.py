@@ -135,6 +135,11 @@ class Settings(BaseSettings):
     auth_jwks_url: str = ""  # usually issuer + /protocol/openid-connect/certs
     auth_audience: str = ""  # optional; empty disables the audience check
     auth_algorithms: list[str] = ["RS256", "ES256", "EdDSA"]
+    # eSignet userinfo for /my/* when the token has no national ID. Empty = off.
+    auth_userinfo_url: str = ""  # e.g. https://esignet.<domain>/v1/esignet/oidc/userinfo
+    auth_userinfo_timeout_seconds: float = 10.0
+    auth_userinfo_cache_seconds: int = 60  # 0 disables; never past token exp
+    auth_userinfo_cache_max_entries: int = 1024
     # Role (realm- or client-scoped) required for partner/policy admin endpoints.
     auth_admin_role: str = "CONSENT_MANAGER_ADMIN"
     # Default subject id-type when a token omits the subject_id_type claim.
@@ -339,6 +344,14 @@ class Settings(BaseSettings):
             and self.registry_lookup_api_url
             and self.registry_lookup_register_id
         )
+
+    @model_validator(mode="after")
+    def _userinfo_url_is_https(self):
+        if self.auth_userinfo_url and not self.auth_userinfo_url.lower().startswith(
+            "https://"
+        ):
+            raise ValueError("auth_userinfo_url must be an https:// URL")
+        return self
 
     @model_validator(mode="after")
     def _registry_resolver_is_configured(self):

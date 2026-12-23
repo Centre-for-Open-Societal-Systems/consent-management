@@ -195,9 +195,9 @@ def test_otp_and_assisted_requests_share_the_portal_api(portal, as_partner, bank
     status, listing = pc("GET", "/consent-requests")
     assert rid in [i["id"] for i in listing["items"]]
     assert pc("GET", f"/consent-requests/{rid}")[1]["method"] == "otp"
-    # The assisted steps do not apply to it.
+    # Evidence may be uploaded to an OTP request (optional); submit does not apply to it.
     status, body = upload(pc, rid)
-    assert status == 409 and "verify-otp" in body["error"]
+    assert status == 201
     status, body = pc("POST", f"/consent-requests/{rid}/submit")
     assert status == 409 and "verify-otp" in body["error"]
     # An assisted request has no code to verify, and still works as before.

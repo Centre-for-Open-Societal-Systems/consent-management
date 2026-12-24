@@ -22,13 +22,17 @@ if ! aws ecr describe-repositories --region "$AWS_REGION" --repository-names "$R
         --image-scanning-configuration scanOnPush=true >/dev/null
 fi
 
-ARGS=()
+# Every image names the commit it was built from: main publishes an image only when that commit has main's tree
+# (ci/promote_main.py), so an image without the label can never reach main.
+: "${GIT_COMMIT:?GIT_COMMIT not set (the commit being built)}"
+ARGS=(--label "org.opencontainers.image.revision=${GIT_COMMIT}"
+      --label "org.opencontainers.image.source=https://github.com/Centre-for-Open-Societal-Systems/consent-management")
 if [ "$BUILDINFO" = "yes" ]; then
     ARGS+=(--build-arg "GIT_COMMIT=${GIT_COMMIT:-unknown}" --build-arg "BUILD_TIME=$(date -u +%Y-%m-%dT%H:%M:%SZ)")
 fi
 
-# ${ARGS[@]+...} keeps an empty array legal under `set -u` on bash < 4.4
-docker build ${ARGS[@]+"${ARGS[@]}"} -f "$DOCKERFILE" -t "$IMAGE" "$CONTEXT"
+# The --label flags come after the Dockerfile's own LABELs, so the revision label is this commit's.
+docker build "${ARGS[@]}" -f "$DOCKERFILE" -t "$IMAGE" "$CONTEXT"
 docker push "$IMAGE"
 
 # Digest of the manifest that was just pushed (RepoDigests is filled by the push).

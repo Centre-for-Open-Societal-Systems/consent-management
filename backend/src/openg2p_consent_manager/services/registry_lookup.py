@@ -3,10 +3,12 @@
 Used when ``oan_phone_resolver = registry``. The Consent Manager signs in to the registry's
 Keycloak with its own client (client-credentials), then calls the registry staff API
 ``POST {registry_lookup_api_url}/register-data/search_in_a_register`` with the subject's
-national (Fayda) ID, exactly as the staff search does. It needs no consent: the lookup only
+ID, exactly as the staff search does. It needs no consent: the lookup only
 decides who the code goes to, and the phone is never returned to the partner or logged.
 
-* Only a hit whose ``foundational_id`` equals the subject counts; the search itself is a text match.
+* A ``FARMER_ID`` subject must equal the hit's ``functional_record_id``; every other type is
+  the national (Fayda) ID and must equal its ``foundational_id``. The search itself is a text
+  match.
 * The phone is the ``primary_phone_number`` display field of that hit, exactly as the registry
   holds it; each SMS transport puts it in the form its gateway wants.
 * No match, or a match without a phone, is ``None``; the caller answers
@@ -66,9 +68,13 @@ async def _bearer(client: httpx.AsyncClient) -> str:
     return _token["value"]
 
 
-async def find_phone(subject_value: str) -> Optional[str]:
-    """The local-form phone of the farmer registered under this national ID, or None."""
-    wanted = _digits(subject_value)
+async def find_phone(subject_value: str, subject_type: Optional[str] = None) -> Optional[str]:
+    """The local-form phone of the farmer registered under this ID, or None."""
+    if subject_type == "FARMER_ID":
+        field, normalise = "functional_record_id", lambda v: str(v or "").strip()
+    else:
+        field, normalise = "foundational_id", _digits
+    wanted = normalise(subject_value)
     if not wanted:
         return None
     csrf = uuid.uuid4().hex  # the staff API wants the double-submit pair on every POST
@@ -109,7 +115,7 @@ async def find_phone(subject_value: str) -> Optional[str]:
     if str(header.get("response_status", "")).upper() == "ERROR":
         raise RegistryLookupError(f"search_error_{header.get('response_error_code')}")
     hits = (body.get("response_body") or {}).get("response_payload") or []
-    hit = next((h for h in hits if _digits(h.get("foundational_id")) == wanted), None)
+    hit = next((h for h in hits if normalise(h.get(field)) == wanted), None)
     if not hit:
         return None
     for field in hit.get("display_fields") or []:

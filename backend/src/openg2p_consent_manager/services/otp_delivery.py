@@ -89,14 +89,16 @@ def _otp_error(status: int, reason: str, detail: str):
     return OtpError(status, reason, detail)
 
 
-async def resolve_phone(subject_value: str, individual_id: str | None) -> str | None:
+async def resolve_phone(
+    subject_value: str, individual_id: str | None, subject_type: str | None = None
+) -> str | None:
     if _config.oan_phone_resolver == "registry":
         from .registry_lookup import RegistryLookupError, find_phone
 
         if not _config.registry_lookup_ready:
             raise _otp_error(500, "otp_resolver_unconfigured", "the registry lookup is not configured")
         try:
-            return await find_phone(subject_value)
+            return await find_phone(subject_value, subject_type)
         except RegistryLookupError as exc:
             _logger.warning("OTP phone lookup failed: %s", exc)  # never the phone or the ID
             raise _otp_error(503, "otp_lookup_unavailable", "the farmer registry cannot be reached") from exc
@@ -166,7 +168,9 @@ async def deliver_otp(request, code: str, individual_id: str | None = None) -> s
     if expires_at.tzinfo is None:
         expires_at = expires_at.replace(tzinfo=timezone.utc)
     now = datetime.now(timezone.utc)
-    phone = await resolve_phone(request.subject_id_value, individual_id)
+    phone = await resolve_phone(
+        request.subject_id_value, individual_id, request.subject_id_type
+    )
     if not phone:
         raise _otp_error(
             422, "otp_destination_unknown", "no phone number is registered for this subject"

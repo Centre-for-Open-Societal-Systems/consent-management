@@ -33,6 +33,26 @@ ALLOWED = re.compile(r"^\s*(-\s*)?(image|imageTag|tag|digest):\s|@sha256:|^\s*di
 # component without a change of ours, so it alone never blocks (anywhere).
 CHECKSUM = re.compile(r"^\s*oan\.org/values-checksum:\s")
 
+# commons-services records which setup hooks already ran in the ConfigMap
+# <release>-hook-stamps. A post-upgrade Job writes it and the chart renders it
+# back as it finds it (lookup), so the live manifest always lags the cluster. A
+# new or different stamp therefore never blocks; a lost stamp still does.
+STAMPS = re.compile(r"^ConfigMap/.*-hook-stamps$")
+STAMP = re.compile(r"^  ([a-z0-9-]+): [0-9a-f]{32,64}$")
+
+
+def stamps_only(diff):
+    """True when the changed lines only add or update hook stamps."""
+    names = {"+": set(), "-": set()}
+    for d in diff:
+        if d[1:] == "data:":
+            continue
+        m = STAMP.match(d[1:])
+        if not m:
+            return False
+        names[d[0]].add(m.group(1))
+    return names["-"] <= names["+"]
+
 
 def manifest_part(text):
     """Return only the MANIFEST section when given `helm upgrade --dry-run` output."""
@@ -102,6 +122,8 @@ def main(argv):
         changed.append(key)
         if not diff:
             lines.append("checksum %s" % key)
+        elif STAMPS.search(key) and stamps_only(diff):
+            lines.append("stamps   %s" % key)
         elif ONLY and not re.search(ONLY, key):
             bad = True
             lines.append("CHANGED  %s  (outside GUARD_ONLY=%s)" % (key, ONLY))

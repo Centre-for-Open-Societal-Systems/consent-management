@@ -61,7 +61,7 @@ Consent Manager partitions its API endpoints across three logical audiences. Eac
 | API Audience (`CONSENT_MANAGER_API_AUDIENCE`) | Service Role | Authentication Source & Trust Domain | Exposed Routes | Communication Target |
 | :--- | :--- | :--- | :--- | :--- |
 | **`staff`** | Back-office governance & Assisted Partner Portal | **Keycloak Staff & Partner Realms**<br>Bearer JWT signed by Keycloak JWKS | `/consent/v1/meta`<br>`/consent/v1/partners`<br>`/consent/v1/decisions`<br>`/consent/v1/partner-portal/*` | Staff administrators, compliance officers, and partner field agents |
-| **`beneficiary`** | Citizen self-service portal | **MOSIP eSignet OIDC**<br>Bearer JWT signed by eSignet JWKS (`sub` = citizen PPID) | `/consent/v1/my/consents`<br>`/consent/v1/my/consents/{id}`<br>`/consent/v1/my/consents/{id}/revoke` | Citizens / farmers managing their own data consents |
+| **`beneficiary`** | Citizen self-service portal | **MOSIP eSignet OIDC**<br>Bearer JWT signed by eSignet JWKS (`sub` = citizen PPID) | `/consent/v1/my/consents`<br>`/consent/v1/my/consents/{id}`<br>`/consent/v1/my/consents/{id}/revoke`<br>`/consent/v1/my/consent-requests/{id}/deny` | Citizens / farmers managing their own data consents |
 | **`partner`** | High-throughput Policy Decision Point (PDP) | **Cryptographic JWS (No Keycloak)**<br>Partner Management public keys & transport mTLS | `/consent/v1/validate`<br>`/consent/v1/consents/{id}/status`<br>`/consent/v1/receipts/*`<br>`/.well-known/jwks.json` | Data controllers & registries checking consent validity |
 
 ### Why Dedicated Audiences Are Required for eSignet

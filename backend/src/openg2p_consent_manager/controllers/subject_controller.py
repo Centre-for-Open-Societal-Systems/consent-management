@@ -9,8 +9,14 @@ from openg2p_fastapi_common.controller import BaseController
 from ..auth import get_current_subject
 from ..config import Settings
 from ..schemas.common import Paginated
-from ..schemas.lifecycle import ArtefactResponse, RevokeRequest, RevokeResponse
-from ..services import ConsentService
+from ..schemas.lifecycle import (
+    ArtefactResponse,
+    ConsentRequestResponse,
+    DenyRequest,
+    RevokeRequest,
+    RevokeResponse,
+)
+from ..services import ConsentService, LifecycleError, LifecycleService
 
 _config = Settings.get_config()
 _logger = logging.getLogger(_config.logging_default_logger_name)
@@ -28,6 +34,7 @@ class SubjectController(BaseController):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self.consents = ConsentService.get_component()
+        self.lifecycle = LifecycleService.get_component()
         self.router.prefix += "/consent/v1/my"
         self.router.tags += ["Subject (GDPR)"]
 
@@ -45,6 +52,10 @@ class SubjectController(BaseController):
         self.router.add_api_route(
             "/consents/{consent_id}/revoke", self.revoke_my_consent,
             responses={200: {"model": RevokeResponse}}, methods=["POST"],
+        )
+        self.router.add_api_route(
+            "/consent-requests/{request_id}/deny", self.deny_my_consent_request,
+            responses={200: {"model": ConsentRequestResponse}}, methods=["POST"],
         )
 
     async def list_my_consents(
@@ -110,3 +121,14 @@ class SubjectController(BaseController):
             consent_id=artefact.id, status=artefact.status,
             revoked_at=artefact.revoked_at or datetime.now(timezone.utc),
         )
+
+    async def deny_my_consent_request(
+        self, request_id: str,
+        subject: Dict[str, str] = Depends(get_current_subject),
+        data: DenyRequest = DenyRequest(),
+    ):
+        try:
+            req = await self.lifecycle.deny(request_id, data.reason, subject=subject)
+        except LifecycleError as exc:
+            return JSONResponse(status_code=exc.status_code, content={"error": exc.detail})
+        return ConsentRequestResponse.model_validate(req)

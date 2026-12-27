@@ -219,11 +219,20 @@ class LifecycleService(BaseService):
             await session.refresh(artefact)
             return artefact
 
-    async def deny(self, request_id: str, reason: Optional[str]) -> ConsentRequest:
+    async def deny(
+        self, request_id: str, reason: Optional[str],
+        subject: Optional[dict] = None,
+    ) -> ConsentRequest:
+        """If subject is given, only that subject may deny the request."""
         async with async_session()() as session:
             req = await session.get(ConsentRequest, request_id)
             if req is None:
                 raise LifecycleError(404, "consent request not found")
+            if subject is not None and (
+                req.subject_id_type != subject.get("subject_id_type")
+                or req.subject_id_value != subject.get("subject_id_value")
+            ):
+                raise LifecycleError(403, "not the subject of this consent request")
             if req.status != RequestStatus.pending.value:
                 raise LifecycleError(409, f"request is '{req.status}'")
             req.status = RequestStatus.denied.value

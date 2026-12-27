@@ -5,7 +5,7 @@ from fastapi import Depends
 from fastapi.responses import JSONResponse
 from openg2p_fastapi_common.controller import BaseController
 
-from ..auth import current_identity
+from ..auth import CallerIdentity, current_identity
 from ..config import Settings
 from ..schemas.lifecycle import (
     ApproveRequest,
@@ -103,9 +103,19 @@ class LifecycleController(BaseController):
             return _err(exc)
         return _artefact_response(artefact)
 
-    async def deny(self, request_id: str, data: DenyRequest = DenyRequest()):
+    async def deny(
+        self, request_id: str, data: DenyRequest = DenyRequest(),
+        identity: CallerIdentity = Depends(current_identity),
+    ):
+        # Admins may deny any request; everyone else only their own.
+        subject = None
+        if _config.auth_admin_role not in identity.roles:
+            subject = {
+                "subject_id_type": identity.subject_id_type,
+                "subject_id_value": identity.subject_id_value,
+            }
         try:
-            req = await self.lifecycle.deny(request_id, data.reason)
+            req = await self.lifecycle.deny(request_id, data.reason, subject=subject)
         except LifecycleError as exc:
             return _err(exc)
         return ConsentRequestResponse.model_validate(req)

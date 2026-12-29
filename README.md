@@ -110,7 +110,10 @@ this realm).
 
 1. Bind each partner: `POST /consent/v1/partners` with `audience` = the `partner_id` claim
    above, `controller_id` = the data controller (`aggregation_layer` for partners that call
-   the aggregation layer, with namespaced scopes such as `FARMER_REGISTRY.farmer_personal_details`).
+   the aggregation layer, with namespaced scopes such as `FARMER_REGISTRY.farmer_personal_details`)
+   and `partner_mgmt_id` = the partner's id in Partner Management. A new `audience` without
+   `partner_mgmt_id` is refused with status 422; an `audience` that already has a binding may
+   leave it out and keeps its id.
 2. Give the binding a policy: `PUT /consent/v1/partners/{binding_id}/policy`.
    **External partners (banks): add `"consent_method": "otp"`.** They then get data only
    through a consent the person confirmed with an OTP; their own signed `consent_jws` is

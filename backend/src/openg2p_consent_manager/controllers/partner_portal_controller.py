@@ -39,6 +39,7 @@ from .assisted_views import (
     evidence_list,
     file_response,
     not_found,
+    otp_error,
     request_fields,
 )
 
@@ -256,7 +257,7 @@ class PartnerPortalController(BaseController):
                 request_id, user.partner_id, user.username, data.otp
             )
         except LifecycleError as exc:
-            return error(exc.status_code, exc.detail)
+            return otp_error(exc)
         receipt = await self.consents.get_receipt_by_consent(artefact.id)
         body = OtpConsentGranted(
             **consent_view(artefact, {}).model_dump(), receipt_id=receipt.id if receipt else None
@@ -267,7 +268,7 @@ class PartnerPortalController(BaseController):
         try:
             req = await self.otp_consents.resend_otp(request_id, user.partner_id)
         except LifecycleError as exc:
-            return error(exc.status_code, exc.detail)
+            return otp_error(exc)
         return await self._request_response(req)
 
     async def subject_auth_config(

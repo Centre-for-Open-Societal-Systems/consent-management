@@ -50,6 +50,29 @@ def _aware(dt: datetime) -> datetime:
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
+def otp_counts(req) -> dict:
+    """What is left of a request's OTP limits, for the partner to show."""
+    pending = req.status == RequestStatus.pending.value
+    return {
+        # Wrong codes still allowed on the code last sent.
+        "otp_attempts_left": max(0, _config.otp_max_attempts - (req.otp_attempts or 0)),
+        # Wrong codes still allowed over all its codes, which a resend does not reset.
+        "otp_failures_left": max(
+            0, _config.otp_max_failures_per_request - (req.otp_failures_total or 0)
+        ),
+        "otp_sends_left": (
+            max(0, _config.otp_max_sends_per_request - (req.otp_send_count or 0)) if pending else 0
+        ),
+    }
+
+
+def _refusal(counts: dict, status_code: int, reason: str) -> LifecycleError:
+    """A refusal that tells the partner what is left (``otp_error``)."""
+    error = LifecycleError(status_code, reason)
+    error.otp_counts = counts
+    return error
+
+
 class OtpConsentService(BaseService):
     def __init__(self, name="", **kwargs):
         super().__init__(name, **kwargs)
@@ -120,24 +143,31 @@ class OtpConsentService(BaseService):
             req = await session.get(ConsentRequest, request_id, with_for_update=True)
             if not self._visible(req, audience):
                 raise LifecycleError(404, "not_found")
+            # Read before a new code is issued: issuing changes the row even when
+            # delivery then fails and nothing is saved.
+            counts = otp_counts(req)
             if req.status != RequestStatus.pending.value:
-                raise LifecycleError(409, f"request is '{req.status}'")
+                raise _refusal(counts, 409, f"request is '{req.status}'")
             # A new code resets the attempts for that code only; these budgets
             # are what stop resends from undoing a lockout.
             now = datetime.now(timezone.utc)
             last = _aware(req.otp_last_sent_at) if req.otp_last_sent_at else None
             if last is not None and now < last + timedelta(seconds=_config.otp_resend_cooldown_sec):
-                raise LifecycleError(429, "resend_too_soon")
+                raise _refusal(counts, 429, "resend_too_soon")
             if (req.otp_send_count or 0) >= _config.otp_max_sends_per_request:
-                raise LifecycleError(429, "resend_limit_reached")
-            await self._check_subject_budget(req.subject_id_value)
+                raise _refusal(counts, 429, "resend_limit_reached")
+            try:
+                await self._check_subject_budget(req.subject_id_value)
+            except LifecycleError as exc:
+                raise _refusal(counts, exc.status_code, exc.detail) from exc
             try:
                 await self.otp.issue(req, req.subject_id_value)
             except OtpError as exc:
                 if exc.reason == UNCERTAIN_DELIVERY:
                     # The code may still arrive: keep it valid and keep the send counted.
                     await session.commit()
-                raise LifecycleError(exc.status, exc.reason) from exc
+                    counts = otp_counts(req)
+                raise _refusal(counts, exc.status, exc.reason) from exc
             await session.commit()
             await session.refresh(req)
             return req
@@ -153,7 +183,7 @@ class OtpConsentService(BaseService):
             if not self._visible(req, audience):
                 raise LifecycleError(404, "not_found")
             if req.status != RequestStatus.pending.value:
-                raise LifecycleError(409, f"request is '{req.status}'")
+                raise _refusal(otp_counts(req), 409, f"request is '{req.status}'")
             try:
                 await self.otp.verify(req, code)
             except OtpError as exc:
@@ -166,7 +196,7 @@ class OtpConsentService(BaseService):
                     _logger.warning("OTP consent request %s cancelled: failure limit", req.id)
                     status, reason = 429, "otp_failure_limit_reached"
                 await session.commit()  # keep the attempt counts
-                raise LifecycleError(status, reason) from exc
+                raise _refusal(otp_counts(req), status, reason) from exc
 
             now = datetime.now(timezone.utc)
             valid_from = _aware(req.valid_from) if req.valid_from else now
@@ -302,4 +332,4 @@ class OtpConsentService(BaseService):
         return req, artefact
 
 
-__all__ = ["OtpConsentService"]
+__all__ = ["OtpConsentService", "otp_counts"]

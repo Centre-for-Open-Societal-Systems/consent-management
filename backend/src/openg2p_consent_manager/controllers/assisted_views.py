@@ -12,6 +12,7 @@ from ..schemas.portal import (
     RequestGrant,
 )
 from ..services import artefact_status
+from ..services.otp_consent_service import otp_counts
 
 
 def error(status_code: int, detail: str) -> JSONResponse:
@@ -57,14 +58,20 @@ def otp_fields(req) -> dict:
     """Code state of a method "otp" request; nothing for other requests."""
     if getattr(req, "method", None) != "otp":
         return {}
-    from ..config import Settings
-
-    attempts = getattr(req, "otp_attempts", None) or 0
     return {
         "otp_channel": req.otp_channel,
         "otp_expires_at": req.otp_expires_at,
-        "otp_attempts_left": max(0, Settings.get_config().otp_max_attempts - attempts),
+        **otp_counts(req),
     }
+
+
+def otp_error(exc) -> JSONResponse:
+    """The error body of the verify and resend routes: the reason and, for a
+    request the caller can see, what is left of its OTP limits."""
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"error": exc.detail, **getattr(exc, "otp_counts", {})},
+    )
 
 
 def evidence_list(rows) -> list:

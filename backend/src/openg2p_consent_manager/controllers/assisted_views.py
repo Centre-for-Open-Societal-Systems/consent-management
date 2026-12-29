@@ -12,7 +12,6 @@ from ..schemas.portal import (
     RequestGrant,
 )
 from ..services import artefact_status
-from ..services.otp_consent_service import otp_counts
 
 
 def error(status_code: int, detail: str) -> JSONResponse:
@@ -58,6 +57,8 @@ def otp_fields(req) -> dict:
     """Code state of a method "otp" request; nothing for other requests."""
     if getattr(req, "method", None) != "otp":
         return {}
+    from ..services.otp_consent_service import otp_counts
+
     return {
         "otp_channel": req.otp_channel,
         "otp_expires_at": req.otp_expires_at,

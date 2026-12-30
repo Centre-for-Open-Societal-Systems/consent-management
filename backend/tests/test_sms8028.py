@@ -62,6 +62,7 @@ def request(**kw):
     base = dict(
         id="req-1",
         partner_id="partner-1",
+        subject_id_type="FAYDA_FAN",
         subject_id_value="FIN-1001",
         otp_channel=None,
         otp_expires_at=datetime.now(timezone.utc) + timedelta(seconds=300),

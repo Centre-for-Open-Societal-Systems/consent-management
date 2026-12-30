@@ -16,7 +16,7 @@ export default function Layout() {
     <div className="shell">
       <aside className="sidebar">
         <NavLink to={home} className="brand" title="Consent Manager">
-          <img src="/openg2p-logo-horizontal.svg" alt="OpenG2P" className="brand-logo" />
+          <img src="/logo-full.png" alt="Ethiopian ARTI" className="brand-logo" />
           <span className="brand-product">Consent Manager</span>
         </NavLink>
         <nav className="nav">

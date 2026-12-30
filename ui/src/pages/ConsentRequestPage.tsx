@@ -53,7 +53,7 @@ export default function ConsentRequestPage() {
     <div className="consent-screen">
       <div className="consent-card">
         <header className="consent-head">
-          <img src="/openg2p-logo.svg" alt="OpenG2P" className="consent-logo" />
+          <img src="/logo-full.png" alt="Ethiopian ARTI" className="consent-logo" />
           <span>Consent Manager</span>
         </header>
 

@@ -145,14 +145,14 @@ sends `authorize.consent_id` and the purpose to `/validate`.
 | Branch | Purpose | Deploys to |
 | --- | --- | --- |
 | `develop` | Integration branch. Every change is a pull request into `develop`. | New Dev |
-| `staging` | What runs on staging. Changes only through a promotion pull request. | staging |
+| `staging` | What runs on staging. Changes only through the promote button. | staging |
 | `main` | Released code; release tags are cut here. | (release) |
 
 1. Branch from `develop` (`feat/...`, `fix/...`, `ci/...`, `docs/...`) and open the pull request against `develop`. Merge once the checks are green and the change is reviewed.
 2. The merge builds and delivers to New Dev automatically.
-3. **Promotion:** a maintainer opens one pull request `develop` → `staging` and merges it with a merge commit (no squash or rebase, so `staging` keeps the commits New Dev ran). The push to `staging` builds and delivers to staging. Staging builds are started only by that push, never by a branch scan.
+3. **Promotion:** a maintainer runs **Promote branch** in Actions with `develop to staging` ([promote button](#promote-button)), so `staging` gets exactly the commits New Dev ran. The move of `staging` builds and delivers to staging. Staging builds are started only by that move, never by a branch scan.
 4. Never commit to `staging` directly. A fix goes into `develop` first and is promoted.
-5. Release: pull request `staging` → `main` after staging sign-off, then tag.
+5. Release: **Promote branch** with `staging to main` after staging sign-off, then tag.
 
 Requested protection for `develop` and `staging` (set by an organisation admin): pull request required, checks green, no force push, no deletion. The default branch should be `develop`.
 
@@ -165,14 +165,12 @@ Requested protection for `develop` and `staging` (set by an organisation admin):
 
 ### Promote button
 
-Instead of merging the promotion pull request, run **Promote branch** in Actions with its number. It takes only an open
-pull request of this repository from `develop` to `staging` or from `staging` to `main`, wants the latest run of every
-workflow on its last commit to be green, and then moves the target branch to exactly that commit, without a merge
-commit. It never forces.
+In Actions, run **Promote branch** and pick `develop to staging` or `staging to main`. It moves the target branch to the
+newest commit of the source branch, without a pull request or a merge commit. It never forces.
 
-- It refuses when the target branch has commits that the source branch lacks, and names them. A pull request merged with
-  a merge commit leaves such a commit: bring the target branch back into the source branch first.
-- It refuses when the commit has no check at all.
-- The move starts no GitHub workflow that runs on a push.
-- A promotion that GitHub refuses because it changes a workflow file has to be pushed by hand.
+- It refuses when a check of that commit is missing, running or red, and names it.
+- It refuses when the target branch has commits that the source branch lacks, and lists them. Merge the target branch
+  back into the source branch first, with a merge commit.
+- With nothing to promote it says so and ends green.
+- The move starts no GitHub workflow that runs on a push. The checks of the commit are the ones it already has.
 - GitHub shows the button only when `promote.yml` is on the default branch.

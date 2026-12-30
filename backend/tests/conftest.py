@@ -122,6 +122,8 @@ def env(loop):
 
     from unittest import mock
 
+    import json_logging
+    import orjson
     from openg2p_fastapi_common.context import app_registry, dbengine
     from sqlalchemy import text
 
@@ -129,6 +131,9 @@ def env(loop):
     from openg2p_consent_manager.services import VerificationService
 
     init = Initializer()
+    # The framework logs a refused request with its ValueError, which its JSON log cannot
+    # write. The service only loses that log line; pytest would fail the test over it.
+    json_logging.JSON_SERIALIZER = lambda log: orjson.dumps(log, default=str).decode("utf-8")
 
     async def reset_to_legacy():
         async with dbengine.get().begin() as conn:

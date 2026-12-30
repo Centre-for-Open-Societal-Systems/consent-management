@@ -30,9 +30,13 @@
   text-decoration: none;
 }
 .brand-logo {
-  width: 167px;
+  width: 100%;
+  max-width: 220px;
   height: auto;
   display: block;
+  padding: 8px 12px;
+  background: var(--color-white);
+  border-radius: 8px;
 }
 .brand-product {
   margin-top: 24px;

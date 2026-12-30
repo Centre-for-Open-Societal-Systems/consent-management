@@ -1,0 +1,62 @@
+name: Checks
+# Tests only. The images are built and published by Jenkins (Jenkinsfile), never from here.
+on:
+  push:
+    branches: ["**", "!dependabot/**"]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: cm_test
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U postgres -d cm_test" --health-interval 2s --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install, with the framework version of the API image
+        run: |
+          ref=$(sed -n 's/^ARG FASTAPI_COMMON_REF=//p' docker/consent-manager-api/Dockerfile | tr -d '\r')
+          test -n "$ref"
+          pip install "git+https://github.com/openg2p/openg2p-fastapi-common@${ref}#subdirectory=openg2p-fastapi-common"
+          pip install "./backend[test]"
+      - name: Backend tests
+        run: |
+          # Without a database the tests skip themselves, which must not look green.
+          pytest backend/tests -q -rs --junitxml=result.xml
+          python - <<'PY'
+          import xml.etree.ElementTree as tree
+          suite = tree.parse("result.xml").getroot().find("testsuite")
+          assert int(suite.get("tests")) and suite.get("skipped") == "0", suite.attrib
+          PY
+      - name: Image name and deployment tests
+        run: python -m unittest discover -s ci -p 'test_*.py' -v
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [ui, partner-portal]
+    defaults:
+      run:
+        working-directory: ${{ matrix.app }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npm run lint --if-present
+      - run: npm run build

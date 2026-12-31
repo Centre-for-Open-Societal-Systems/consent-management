@@ -114,11 +114,19 @@ class _TemplateSmsDelivery(SmsDelivery):
 
 
 def _is_template_unsupported(exc: OanRejected) -> bool:
-    """True when a 422 rejection indicates an older campaign service without template support."""
-    if exc.status != 422 or exc.code != "validation_failed":
+    """True when a validation rejection indicates an older campaign service without template support.
+
+    The campaign service's ``validate_request`` returns HTTP 400 ``VALIDATION_ERROR`` (which
+    ``oan_client`` reduces to code ``unrecognized`` because it is outside contract 3.0.0's
+    ``PROBLEM_CODES``), while contract-style validators return HTTP 422 ``validation_failed``.
+    """
+    is_validation_rejection = (exc.status == 422 and exc.code == "validation_failed") or (
+        exc.status == 400 and exc.code in ("validation_failed", "VALIDATION_ERROR", "unrecognized")
+    )
+    if not is_validation_rejection:
         return False
     for field, code in exc.errors:
-        if field == "text" and code == "required":
+        if field == "text" and code in ("required", "unrecognized"):
             return True
         if field is None and code in ("unknown_field", "unrecognized"):
             return True

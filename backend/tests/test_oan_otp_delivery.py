@@ -83,7 +83,9 @@ async def test_consent_otp_is_sent_as_otp_with_its_own_deadline(cfg):
     assert mid and req.otp_channel is None  # the provider's configured channel is left alone
     body = json.loads(cfg.requests[0].content)
     assert body["purpose"] == "otp" and body["recipient"] == PHONE
-    assert "482913" in body["text"] and "Awash Bank" in body["text"]
+    assert body["template"] == "consent_otp" and "text" not in body
+    assert body["params"]["code"] == "482913" and body["params"]["partner"] == "Awash Bank"
+    assert body["params"]["minutes"] >= 1
     sent = datetime.fromisoformat(body["expires_at"].replace("Z", "+00:00"))
     assert abs(sent - req.otp_expires_at) < timedelta(seconds=1)
     assert "482913" not in body["source_reference"]
@@ -148,7 +150,15 @@ async def test_amharic_partner_otp_is_sent_and_fits(cfg, monkeypatch):
     monkeypatch.setattr(otp_delivery, "_partner_name", amharic)
     assert await otp_delivery.deliver_otp(request(), "123456")
     body = json.loads(cfg.requests[0].content)
-    assert otp_delivery.fits_one_sms(body["text"]) and "123456" in body["text"]
+    assert body["template"] in ("consent_otp", "consent_otp_short") and "text" not in body
+    assert body["params"]["code"] == "123456"
+    assert body["params"]["partner"] == "ሙከራ ባንክ"
+    assert body["params"]["minutes"] >= 1
+    assert otp_delivery.fits_one_sms(
+        otp_delivery.render_otp_text(
+            body["params"]["code"], body["params"]["partner"], body["params"]["minutes"]
+        )
+    )
 
 
 @pytest.mark.asyncio

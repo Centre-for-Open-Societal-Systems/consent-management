@@ -57,12 +57,18 @@ def _clean_list(values: List[str]) -> List[str]:
     return out
 
 
+# !!! TEMPORARY — REMOVE WHEN MOVING TO THE LATEST CONSENT MANAGER !!!
+# str_strip_whitespace + min_length=1 on partner_mgmt_id below stop a blank or
+# whitespace PM reference from being stored (it breaks key lookup for every
+# consent of the partner). Upstream OpenG2P/consent-manager has no CM-side
+# partner records, so this goes away with the migration.
+
+
 # A "partner" here is CM's policy *binding* (PM owns the partner identity/keys).
 # One partner (audience) may have several bindings, one per data controller; each
 # binding carries its own versioned policy.
 class PartnerCreate(BaseModel):
-    # Values are trimmed first, so a field of only spaces counts as empty.
-    model_config = ConfigDict(str_strip_whitespace=True)
+    model_config = ConfigDict(str_strip_whitespace=True)  # TEMPORARY, see above
 
     # Reference to the Partner-Management partner whose keys verify this partner's
     # consent objects. Required for a new audience; when omitted for an audience
@@ -82,7 +88,7 @@ class PartnerCreate(BaseModel):
 
 
 class PartnerUpdate(BaseModel):
-    model_config = ConfigDict(use_enum_values=True)
+    model_config = ConfigDict(use_enum_values=True, str_strip_whitespace=True)
 
     name: Optional[str] = None
     # This binding only. One of PARTNER_STATUSES.

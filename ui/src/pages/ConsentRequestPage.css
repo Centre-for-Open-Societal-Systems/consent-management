@@ -29,7 +29,10 @@
   color: var(--color-text-muted);
 }
 .consent-logo {
-  height: 26px;
+  height: 28px;
+  width: auto;
+  display: block;
+  flex-shrink: 0;
 }
 
 .consent-card h1 {

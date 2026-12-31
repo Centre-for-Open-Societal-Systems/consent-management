@@ -110,7 +110,10 @@ this realm).
 
 1. Bind each partner: `POST /consent/v1/partners` with `audience` = the `partner_id` claim
    above, `controller_id` = the data controller (`aggregation_layer` for partners that call
-   the aggregation layer, with namespaced scopes such as `FARMER_REGISTRY.farmer_personal_details`).
+   the aggregation layer, with namespaced scopes such as `FARMER_REGISTRY.farmer_personal_details`)
+   and `partner_mgmt_id` = the partner's id in Partner Management. A new `audience` without
+   `partner_mgmt_id` is refused with status 422; an `audience` that already has a binding may
+   leave it out and keeps its id.
 2. Give the binding a policy: `PUT /consent/v1/partners/{binding_id}/policy`.
    **External partners (banks): add `"consent_method": "otp"`.** They then get data only
    through a consent the person confirmed with an OTP; their own signed `consent_jws` is
@@ -136,3 +139,40 @@ Database: the service adds its new columns at startup (`migrate`); no manual mig
 
 Deploy together with the matching aggregation layer release (`oan-aggregation-api`), which
 sends `authorize.consent_id` and the purpose to `/validate`.
+
+## Branches, environments and promotion
+
+| Branch | Purpose | Deploys to |
+| --- | --- | --- |
+| `develop` | Integration branch. Every change is a pull request into `develop`. | New Dev |
+| `staging` | What runs on staging. Changes only through the promote button. | staging |
+| `main` | Released code; release tags are cut here. | (release) |
+
+1. Branch from `develop` (`feat/...`, `fix/...`, `ci/...`, `docs/...`) and open the pull request against `develop`. Merge once the checks are green and the change is reviewed.
+2. The merge builds and delivers to New Dev automatically.
+3. **Promotion:** a maintainer runs **Promote branch** in Actions with `develop to staging` ([promote button](#promote-button)), so `staging` gets exactly the commits New Dev ran. The move of `staging` builds and delivers to staging. Staging builds are started only by that move, never by a branch scan.
+4. Never commit to `staging` directly. A fix goes into `develop` first and is promoted.
+5. Release: **Promote branch** with `staging to main` after staging sign-off, then tag.
+
+Requested protection (set by an organisation admin): on `develop` pull request required, checks green, no force push, no deletion; on `staging` and `main` the commit status `promotion` from GitHub Actions required, no force push and no deletion, but no required pull request, because the promote button moves them directly. The default branch should be `develop`.
+
+**This repository**
+
+- Jenkins job: none yet (to be added to DPI Common Services after a version bump, since image tags are immutable)
+- `develop`: the Jenkinsfile builds `eoan/consent-management/<image>-<CM version>:<version>-develop.<build>`; the images New Dev runs are pinned in oan-helm's dev values
+- `staging`: the images staging runs are pinned in oan-helm's staging values; `staging` here is the commit they were built from
+- Versions: `eoan/<repo>/<image>:<version>-develop.<build>` (the image tag equals the chart version where there is a chart); tags are immutable, so the version is raised whenever the Jenkins job is recreated
+
+### Promote button
+
+In Actions, run **Promote branch** and pick `develop to staging` or `staging to main`. It moves the target branch to the
+newest commit of the source branch, without a pull request or a merge commit. It never forces.
+
+- It refuses when a check of that commit is missing, running or red, and names it.
+- It refuses when the target branch has commits that the source branch lacks, and lists them. Merge the target branch
+  back into the source branch first, with a merge commit.
+- With nothing to promote it says so and ends green.
+- The move starts no GitHub workflow that runs on a push. The checks of the commit are the ones it already has.
+- When all checks are green, and right before the move, it sets the commit status `promotion` on that commit. A rule on
+  `staging` and `main` can require this status from GitHub Actions, and forbid force pushes and deletion.
+- GitHub shows the button only when `promote.yml` is on the default branch.

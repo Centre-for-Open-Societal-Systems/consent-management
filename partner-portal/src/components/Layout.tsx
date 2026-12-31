@@ -20,7 +20,7 @@ export default function Layout() {
     <div className="shell">
       <aside className="sidebar">
         <NavLink to="/requests" className="brand" title="Partner Portal">
-          <img src="/openg2p-logo-horizontal.svg" alt="OpenG2P" className="brand-logo" />
+          <img src="/logo-full.png" alt="Ethiopian ARTI" className="brand-logo" />
           <span className="brand-product">Partner Portal</span>
         </NavLink>
         <nav className="nav">

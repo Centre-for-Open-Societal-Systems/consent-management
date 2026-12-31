@@ -1,5 +1,5 @@
 from openg2p_fastapi_common.config import Settings as BaseSettings
-from pydantic import BaseModel
+from pydantic import BaseModel, model_validator
 from pydantic_settings import SettingsConfigDict
 
 from . import __version__
@@ -135,6 +135,11 @@ class Settings(BaseSettings):
     auth_jwks_url: str = ""  # usually issuer + /protocol/openid-connect/certs
     auth_audience: str = ""  # optional; empty disables the audience check
     auth_algorithms: list[str] = ["RS256", "ES256", "EdDSA"]
+    # eSignet userinfo for /my/* when the token has no national ID. Empty = off.
+    auth_userinfo_url: str = ""  # e.g. https://esignet.<domain>/v1/esignet/oidc/userinfo
+    auth_userinfo_timeout_seconds: float = 10.0
+    auth_userinfo_cache_seconds: int = 60  # 0 disables; never past token exp
+    auth_userinfo_cache_max_entries: int = 1024
     # Role (realm- or client-scoped) required for partner/policy admin endpoints.
     auth_admin_role: str = "CONSENT_MANAGER_ADMIN"
     # Default subject id-type when a token omits the subject_id_type claim.
@@ -212,6 +217,15 @@ class Settings(BaseSettings):
     trusted_receipt_issuers: list[TrustedReceiptIssuer] = []
     # Check each consent token's status at its issuer: always | never.
     receipt_status_check: str = "always"
+    # TEMPORARY: when a registry presents a consent token without data_controller, take the
+    # controller from the token's own `aud` instead of denying (malformed_object). Registries
+    # that do not send data_controller yet need this; remove it once they are up to date.
+    receipt_controller_from_aud: bool = False
+    # TEMPORARY: strip the "<data_controller>." prefix from the effective scopes returned for a
+    # consent token (e.g. "farmer-registry.farm_details" -> "farm_details"). Registries filter
+    # their records by exact field name, so a prefixed scope matches nothing and every field is
+    # dropped. Remove once the registries accept prefixed scopes.
+    receipt_strip_controller_prefix: bool = False
     receipt_status_cache_ttl_seconds: int = 10
     receipt_jwks_cache_ttl_seconds: int = 300
     # Minimum interval between JWKS refetches for one issuer on an unknown kid.
@@ -294,6 +308,12 @@ class Settings(BaseSettings):
     oan_delivery_enabled: bool = False
     oan_base_url: str = ""  # e.g. https://oan-messaging.<env>  (no path)
     oan_token: str = ""  # caller credential from the OAN operator; secret
+    # How oan_token is sent: `<oan_auth_header>: <oan_auth_scheme> <oan_token>`. The defaults,
+    # `Authorization: Bearer <token>`, are the OAN Messaging Service. Examples:
+    #   Frappe API key and secret (OAN Campaigns app): scheme "token", oan_token "<key>:<secret>"
+    #   a gateway key (APISIX key-auth): header "apikey", scheme "" (the value alone)
+    oan_auth_header: str = "Authorization"
+    oan_auth_scheme: str = "Bearer"
     oan_ca_bundle: str = ""  # optional CA bundle path for the OAN API
     oan_timeout_seconds: float = 5.0
     oan_max_attempts: int = 2  # client retries, same key and body
@@ -304,6 +324,55 @@ class Settings(BaseSettings):
     oan_phone_resolver: str = "map"
     # JSON: {"<subject_id_value>": "0900000101"}
     oan_otp_phone_map: str = ""
+    # oan_phone_resolver = "registry": the farmer registry's staff search finds the farmer and
+    # gives the registered phone (services/registry_lookup.py). The Consent Manager signs in
+    # to the registry's Keycloak with its own client (client-credentials). Use the in-cluster
+    # URLs where the registry runs in the same cluster; the public hosts work as a fallback.
+    registry_lookup_token_url: str = ""  # Keycloak token endpoint of the registry's staff realm
+    registry_lookup_client_id: str = ""
+    registry_lookup_client_secret: str = ""  # secret
+    registry_lookup_api_url: str = ""  # registry staff API base, e.g. http://farmer-registry-staff-portal-api.farmer
+    registry_lookup_register_id: str = ""  # the farmer register to search
+    registry_lookup_timeout_seconds: float = 5.0
+
+    @property
+    def registry_lookup_ready(self) -> bool:
+        return bool(
+            self.registry_lookup_token_url
+            and self.registry_lookup_client_id
+            and self.registry_lookup_client_secret
+            and self.registry_lookup_api_url
+            and self.registry_lookup_register_id
+        )
+
+    @model_validator(mode="after")
+    def _userinfo_url_is_https(self):
+        if self.auth_userinfo_url and not self.auth_userinfo_url.lower().startswith(
+            "https://"
+        ):
+            raise ValueError("auth_userinfo_url must be an https:// URL")
+        return self
+
+    @model_validator(mode="after")
+    def _registry_resolver_is_configured(self):
+        # Fail at start, not on the first OTP: a registry resolver with a setting missing
+        # would otherwise answer 500 otp_resolver_unconfigured to the first consent request.
+        if self.oan_phone_resolver == "registry" and not self.registry_lookup_ready:
+            missing = [
+                name
+                for name in (
+                    "registry_lookup_token_url",
+                    "registry_lookup_client_id",
+                    "registry_lookup_client_secret",
+                    "registry_lookup_api_url",
+                    "registry_lookup_register_id",
+                )
+                if not getattr(self, name)
+            ]
+            raise ValueError(
+                "oan_phone_resolver is 'registry' but these settings are empty: " + ", ".join(missing)
+            )
+        return self
 
     @property
     def oan_otp_phones(self) -> dict:

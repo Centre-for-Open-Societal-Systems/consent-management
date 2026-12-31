@@ -449,7 +449,9 @@ dl.facts dd {
   max-width: 560px;
 }
 .standalone-logo {
-  height: 32px;
+  height: 36px;
+  width: auto;
+  display: block;
   margin-bottom: 16px;
 }
 .file-input {

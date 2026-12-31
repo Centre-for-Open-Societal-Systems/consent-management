@@ -590,6 +590,9 @@ extraApis:
     apiAudience: beneficiary
     authEnabled: 'true'
     signingKeyMounted: false
+    envVars:
+      # eSignet userinfo for /my/*. Empty = off. Override issuer/JWKS for eSignet.
+      CONSENT_MANAGER_AUTH_USERINFO_URL: ''
     hostname: '{{ tpl .Values.global.consentManagerBeneHostname $ }}'
     openapiRootPath: /api/consent-manager-bene
     istio:

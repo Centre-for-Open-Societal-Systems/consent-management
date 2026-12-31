@@ -115,10 +115,16 @@ def _read_success(response: httpx.Response, phone: str) -> str:
     raise Sms8028Error("ambiguous", "malformed_response")
 
 
+def _gateway_number(phone: str) -> str:
+    """The number as 8028 wants it: ``+2519…`` / ``2519…`` become ``09XXXXXXXX``; others as given."""
+    digits = "".join(ch for ch in phone if ch.isdigit())
+    return "0" + digits[3:] if digits.startswith("251") and len(digits) == 12 else phone
+
+
 async def send_sms(phone: str, text: str) -> str:
     """Queue ``text`` for ``phone`` at 8028 and return its ``sms_id``; raises ``Sms8028Error``."""
     secret = _config.sms8028_client_secret
-    payload = {"clientSecret": secret, "smstext": text, "phonenums": [phone]}
+    payload = {"clientSecret": secret, "smstext": text, "phonenums": [_gateway_number(phone)]}
     url = _config.sms8028_base_url.rstrip("/") + "/sms/send-sms"
     attempts = max(1, _config.sms8028_max_attempts)
     timeout = httpx.Timeout(_config.sms8028_timeout_seconds)

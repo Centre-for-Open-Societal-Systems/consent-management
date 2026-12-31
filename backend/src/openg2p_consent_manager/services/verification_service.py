@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from typing import Optional
 
 from openg2p_fastapi_common.service import BaseService
-from openg2p_fastapi_common.utils.crypto import build_crypto_helper
+from openg2p_fastapi_common.crypto import CryptoFactory
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
@@ -43,7 +43,7 @@ class VerificationService(BaseService):
         self.partners = PartnerService.get_component()
         # Partner consent-JWS verification via the shared fastapi-common crypto
         # helper (partner-mgmt backend fetches keys from Partner Management).
-        self.crypto_helper = build_crypto_helper(backend=_config.crypto_backend)
+        self.crypto_helper = CryptoFactory.build(backend=_config.crypto_backend)
         self.policy = PolicyService.get_component()
         self.receipts = ReceiptService.get_component()
         self.exchange = ExchangeService.get_component()
@@ -379,6 +379,11 @@ class VerificationService(BaseService):
             return await self._deny(
                 ReasonCode.purpose_mismatch, mismatch, now, ctx_hash, **log
             )
+        limit_refusal = self._subject_type_limit_refusal(parsed, artefact.subject_id_type)
+        if limit_refusal:
+            return await self._deny(
+                ReasonCode.subject_not_allowed, limit_refusal, now, ctx_hash, **log
+            )
 
         stored = artefact.grants or [
             {
@@ -504,6 +509,12 @@ class VerificationService(BaseService):
         iss = claims.get("iss")
         jti = claims.get("jti") if isinstance(claims.get("jti"), str) else None
         controller = parsed.data_controller
+        if not controller and _config.receipt_controller_from_aud:
+            # TEMPORARY: registries that do not send data_controller yet. The audience check
+            # below then compares the token's aud with itself, so it no longer ties the token to
+            # the calling registry. Remove with receipt_controller_from_aud once registries send it.
+            aud = claims.get("aud")
+            controller = aud if isinstance(aud, str) and aud else None
         log = {"jti": jti, "data_controller": controller,
                "receipt_jti": jti, "receipt_issuer": iss if isinstance(iss, str) else None}
 
@@ -655,6 +666,15 @@ class VerificationService(BaseService):
                 result.reason, result.detail, now, ctx_hash, partner_id=partner.id,
                 policy_version=result.policy_version, **log,
             )
+        if _config.receipt_strip_controller_prefix:
+            # TEMPORARY: the registry matches scopes against bare record field names, so hand it
+            # "farm_details" and not "farmer-registry.farm_details". The policy check above has
+            # already run on the prefixed scopes. Remove with receipt_strip_controller_prefix once
+            # registries accept prefixed scopes.
+            prefix = f"{controller}."
+            result.effective_scopes = sorted({
+                s[len(prefix):] if s.startswith(prefix) else s for s in result.effective_scopes
+            })
         # 5. The normal decision; the artefact lives no longer than the token.
         return await self._permit(
             obj, grant, partner, result, now, ctx_hash,
@@ -792,6 +812,17 @@ class VerificationService(BaseService):
             valid_until=artefact.valid_until, policy_version=result.policy_version,
             evaluated_at=now,
         )
+
+    @staticmethod
+    def _subject_type_limit_refusal(parsed: ValidateRequest, subject_id_type: str) -> Optional[str]:
+        """A detail when the caller's terms (request_context.limits, sent by the
+        composite from the partner's use-case policy) do not allow the consent's
+        subject ID type; None when allowed or no such limit is given."""
+        ctx = parsed.request_context
+        allowed = (ctx.limits or {}).get("allowed_subject_id_types") if ctx and ctx.limits else None
+        if allowed and subject_id_type not in allowed:
+            return f"subject ID type '{subject_id_type}' is not allowed by the caller's terms"
+        return None
 
     @staticmethod
     def _purpose_mismatch(parsed: ValidateRequest, consent_purpose) -> Optional[str]:

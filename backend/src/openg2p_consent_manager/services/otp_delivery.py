@@ -4,6 +4,11 @@ Two interchangeable transports, chosen by configuration: ``oan_delivery_enabled`
 Messaging Service) or ``sms8028_enabled`` (the 8028 gateway itself, ``services/sms8028.py``).
 Both on is refused: the code would be sent twice. Everything below applies to both.
 
+``oan_auth_header`` and ``oan_auth_scheme`` say how ``oan_token`` is sent. The defaults
+(``Authorization: Bearer``) are the OAN Messaging Service; ``token`` with
+``oan_token = "<key>:<secret>"`` is a Frappe API key (the OAN Campaigns app); another header
+with an empty scheme is a gateway key. Changing the credential is configuration, not code.
+
 Without it, the OTP providers only write the code to the service log (development). With
 ``oan_delivery_enabled`` every issued code is sent as one SMS:
 
@@ -23,9 +28,9 @@ against the resend cooldown and the per-request and per-subject budgets, so retr
 during an OAN slowdown cannot flood the farmer.
 
 Phone resolution: ``oan_phone_resolver = map`` reads ``oan_otp_phone_map`` (dev and
-staging test numbers). Production needs a resolver approved by the identity owner, for
-example a registry lookup of ``demographic_info.phone_number`` by FIN; plug it in at
-``resolve_phone``.
+staging test numbers); ``registry`` finds the farmer in the farmer registry and uses the
+phone registered there (``services/registry_lookup.py``), so a subject the registry does not
+know is never sent a code.
 """
 
 from __future__ import annotations
@@ -49,6 +54,21 @@ from .sms_length import fits_one_sms
 _config = Settings.get_config()
 _logger = logging.getLogger(_config.logging_default_logger_name)
 
+
+class _CustomAuthClient(OanClient):
+    """The vendored client, with the credential sent as ``oan_auth_header`` and ``oan_auth_scheme``.
+
+    With the defaults this is the vendored client's own ``Authorization: Bearer <token>``. A Frappe app reads
+    ``Bearer`` as OAuth and wants ``token <key>:<secret>``; a gateway may want its own header.
+    Kept here so ``oan_client/`` stays a verbatim copy of the messaging repository's client.
+    """
+
+    def __init__(self, config: ClientConfig, header: str, scheme: str, transport=None) -> None:
+        super().__init__(config, transport=transport)
+        self._http.headers.pop("Authorization", None)
+        value = config.token.reveal()
+        self._http.headers[header] = f"{scheme} {value}" if scheme else value
+
 TEXT = (
     "OAN: {code} is your code to allow {partner} to use your registry data. "
     "It expires in {minutes} minutes. Never share this code."
@@ -69,7 +89,19 @@ def _otp_error(status: int, reason: str, detail: str):
     return OtpError(status, reason, detail)
 
 
-def resolve_phone(subject_value: str, individual_id: str | None) -> str | None:
+async def resolve_phone(
+    subject_value: str, individual_id: str | None, subject_type: str | None = None
+) -> str | None:
+    if _config.oan_phone_resolver == "registry":
+        from .registry_lookup import RegistryLookupError, find_phone
+
+        if not _config.registry_lookup_ready:
+            raise _otp_error(500, "otp_resolver_unconfigured", "the registry lookup is not configured")
+        try:
+            return await find_phone(subject_value, subject_type)
+        except RegistryLookupError as exc:
+            _logger.warning("OTP phone lookup failed: %s", exc)  # never the phone or the ID
+            raise _otp_error(503, "otp_lookup_unavailable", "the farmer registry cannot be reached") from exc
     if _config.oan_phone_resolver != "map":
         raise _otp_error(
             500, "otp_resolver_unsupported", "configured phone resolver is not available"
@@ -136,7 +168,9 @@ async def deliver_otp(request, code: str, individual_id: str | None = None) -> s
     if expires_at.tzinfo is None:
         expires_at = expires_at.replace(tzinfo=timezone.utc)
     now = datetime.now(timezone.utc)
-    phone = resolve_phone(request.subject_id_value, individual_id)
+    phone = await resolve_phone(
+        request.subject_id_value, individual_id, request.subject_id_type
+    )
     if not phone:
         raise _otp_error(
             422, "otp_destination_unknown", "no phone number is registered for this subject"
@@ -169,7 +203,9 @@ async def deliver_otp(request, code: str, individual_id: str | None = None) -> s
             500, "otp_delivery_misconfigured", "OAN delivery is not configured"
         ) from None
     try:
-        client = OanClient(cfg, transport=_transport) if _transport is not None else OanClient(cfg)
+        client = _CustomAuthClient(
+            cfg, _config.oan_auth_header, _config.oan_auth_scheme, transport=_transport
+        )
         async with client:
             submission = await client.submit(delivery)
     except OanRejected as exc:

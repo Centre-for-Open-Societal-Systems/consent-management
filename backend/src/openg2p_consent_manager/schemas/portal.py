@@ -161,6 +161,8 @@ class AssistedRequestResponse(BaseModel):
     otp_channel: Optional[str] = None
     otp_expires_at: Optional[datetime] = None
     otp_attempts_left: Optional[int] = None
+    otp_failures_left: Optional[int] = None
+    otp_sends_left: Optional[int] = None
 
 
 class AssistedRequestDetail(AssistedRequestResponse):

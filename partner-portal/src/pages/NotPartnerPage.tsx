@@ -6,7 +6,7 @@ export default function NotPartnerPage() {
   return (
     <div className="standalone">
       <div className="card standalone-card">
-        <img src="/openg2p-logo.svg" alt="OpenG2P" className="standalone-logo" />
+        <img src="/logo-full.png" alt="Ethiopian ARTI" className="standalone-logo" />
         <h1>Your account is not set up as a partner user</h1>
         <p>
           You are signed in, but your account is not linked to a partner organisation, or it has no

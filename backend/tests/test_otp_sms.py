@@ -80,14 +80,15 @@ def test_raise_sends_the_code_by_sms(portal, as_partner, bank, codes, oan):  # n
     req = raise_request(as_partner(bank.audience))
     (body,) = sms_bodies(oan)
     assert body["recipient"] == PHONE and body["purpose"] == "otp"
-    assert codes[-1] in body["text"]
+    assert body["template"] == "consent_otp" and "text" not in body
+    assert body["params"]["code"] == codes[-1]
     assert body["source_reference"] == f"dpi-consent:{req['id']}:otp-consent"
 
 
 def test_the_sms_code_grants_the_consent(portal, as_partner, bank, codes, oan):  # noqa: F811
     pc = as_partner(bank.audience)
     req = raise_request(pc)
-    code = next(w for w in sms_bodies(oan)[0]["text"].split() if w.isdigit() and len(w) == 6)
+    code = sms_bodies(oan)[0]["params"]["code"]
     status, consent = pc("POST", f"{OTP}/{req['id']}/verify-otp", json={"otp": code})
     assert status == 201, consent
     assert consent["status"] == "active" and consent["consent_request_id"] == req["id"]
@@ -101,7 +102,9 @@ def test_resend_is_a_new_sms_with_a_new_key(portal, as_partner, bank, codes, oan
     assert status == 200, body
     first, second = oan.requests
     assert first.headers["Idempotency-Key"] != second.headers["Idempotency-Key"]
-    assert codes[-1] in json.loads(second.content)["text"]
+    second_body = json.loads(second.content)
+    assert second_body["template"] == "consent_otp" and "text" not in second_body
+    assert second_body["params"]["code"] == codes[-1]
 
 
 def test_unreachable_oan_refuses_the_request(portal, as_partner, bank, codes, oan):  # noqa: F811

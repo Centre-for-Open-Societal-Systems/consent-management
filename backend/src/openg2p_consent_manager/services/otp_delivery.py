@@ -36,7 +36,9 @@ know is never sent a code.
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 from datetime import datetime, timezone
+from typing import Any
 
 from ..config import Settings
 from ..oan_client import (
@@ -69,6 +71,11 @@ class _CustomAuthClient(OanClient):
         value = config.token.reveal()
         self._http.headers[header] = f"{scheme} {value}" if scheme else value
 
+TEMPLATE_CONSENT_OTP = "consent_otp"
+TEMPLATE_CONSENT_OTP_SHORT = "consent_otp_short"
+
+#: Fallback templates used only when talking directly to 8028 (no campaign service)
+#: or when an older campaign service build rejects template/params requests.
 TEXT = (
     "OAN: {code} is your code to allow {partner} to use your registry data. "
     "It expires in {minutes} minutes. Never share this code."
@@ -81,6 +88,49 @@ SHORT_TEXT = (
 PARTNER_MAX = 30
 #: Tests may inject an httpx transport (e.g. ``httpx.MockTransport``).
 _transport = None
+
+
+@dataclass(frozen=True, repr=False)
+class _TemplateSmsDelivery(SmsDelivery):
+    """SMS delivery carrying a server-side template key and params instead of raw text.
+
+    Kept here alongside ``_CustomAuthClient`` so ``oan_client/`` stays a verbatim copy.
+    """
+
+    template: str = TEMPLATE_CONSENT_OTP
+    params: dict[str, str | int] | None = None
+
+    def body(self) -> dict[str, Any]:
+        out: dict[str, Any] = {
+            "recipient": self.recipient,
+            "template": self.template,
+            "params": self.params or {},
+            "source_reference": self.source_reference,
+            "purpose": self.purpose,
+        }
+        if self.expires_at is not None:
+            out["expires_at"] = self.expires_at.isoformat()
+        return out
+
+
+def _is_template_unsupported(exc: OanRejected) -> bool:
+    """True when a validation rejection indicates an older campaign service without template support.
+
+    The campaign service's ``validate_request`` returns HTTP 400 ``VALIDATION_ERROR`` (which
+    ``oan_client`` reduces to code ``unrecognized`` because it is outside contract 3.0.0's
+    ``PROBLEM_CODES``), while contract-style validators return HTTP 422 ``validation_failed``.
+    """
+    is_validation_rejection = (exc.status == 422 and exc.code == "validation_failed") or (
+        exc.status == 400 and exc.code in ("validation_failed", "VALIDATION_ERROR", "unrecognized")
+    )
+    if not is_validation_rejection:
+        return False
+    for field, code in exc.errors:
+        if field == "text" and code in ("required", "unrecognized"):
+            return True
+        if field is None and code in ("unknown_field", "unrecognized"):
+            return True
+    return False
 
 
 def _otp_error(status: int, reason: str, detail: str):
@@ -176,18 +226,22 @@ async def deliver_otp(request, code: str, individual_id: str | None = None) -> s
             422, "otp_destination_unknown", "no phone number is registered for this subject"
         )
     minutes = max(1, round((expires_at - now).total_seconds() / 60))
-    text = render_otp_text(code, await _partner_name(request.partner_id), minutes)
+    partner = await _partner_name(request.partner_id)
     if direct:
-        return await _send_direct(request, phone, text)
+        return await _send_direct(request, phone, render_otp_text(code, partner, minutes))
     issue = str(int(expires_at.timestamp() * 1_000_000))
-    delivery = SmsDelivery(
-        idempotency_key=delivery_key("dpi-consent", transaction, f"otp-consent-{issue}", "sms"),
+    idem_key = delivery_key("dpi-consent", transaction, f"otp-consent-{issue}", "sms")
+    source_ref = f"dpi-consent:{transaction}:otp-consent"
+    delivery = _TemplateSmsDelivery(
+        idempotency_key=idem_key,
         recipient=phone,
-        text=text,
-        source_reference=f"dpi-consent:{transaction}:otp-consent",
+        text="",
+        source_reference=source_ref,
         purpose="otp",
         expires_at=expires_at,
         first_submitted_at=now,
+        template=TEMPLATE_CONSENT_OTP,
+        params={"code": code, "partner": partner, "minutes": minutes},
     )
     try:
         cfg = ClientConfig(
@@ -207,7 +261,25 @@ async def deliver_otp(request, code: str, individual_id: str | None = None) -> s
             cfg, _config.oan_auth_header, _config.oan_auth_scheme, transport=_transport
         )
         async with client:
-            submission = await client.submit(delivery)
+            try:
+                submission = await client.submit(delivery)
+            except OanRejected as exc:
+                if not _is_template_unsupported(exc):
+                    raise
+                _logger.warning(
+                    "OAN rejected template SMS request (request %s); falling back to rendered text",
+                    request.id,
+                )
+                fallback_delivery = SmsDelivery(
+                    idempotency_key=idem_key,
+                    recipient=phone,
+                    text=render_otp_text(code, partner, minutes),
+                    source_reference=source_ref,
+                    purpose="otp",
+                    expires_at=expires_at,
+                    first_submitted_at=now,
+                )
+                submission = await client.submit(fallback_delivery)
     except OanRejected as exc:
         _logger.error(
             "OTP delivery rejected by OAN (request %s): HTTP %s %s",

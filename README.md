@@ -154,7 +154,7 @@ sends `authorize.consent_id` and the purpose to `/validate`.
 4. Never commit to `staging` directly. A fix goes into `develop` first and is promoted.
 5. Release: **Promote branch** with `staging to main` after staging sign-off, then tag.
 
-Requested protection (set by an organisation admin): on `develop` pull request required, checks green, no force push, no deletion; on `staging` and `main` no force push and no deletion, but no required pull request, because the promote button moves them directly. The default branch should be `develop`.
+Requested protection (set by an organisation admin): on `develop` pull request required, checks green, no force push, no deletion; on `staging` and `main` the commit status `promotion` from GitHub Actions required, no force push and no deletion, but no required pull request, because the promote button moves them directly. The default branch should be `develop`.
 
 **This repository**
 
@@ -173,4 +173,6 @@ newest commit of the source branch, without a pull request or a merge commit. It
   back into the source branch first, with a merge commit.
 - With nothing to promote it says so and ends green.
 - The move starts no GitHub workflow that runs on a push. The checks of the commit are the ones it already has.
+- When all checks are green, and right before the move, it sets the commit status `promotion` on that commit. A rule on
+  `staging` and `main` can require this status from GitHub Actions, and forbid force pushes and deletion.
 - GitHub shows the button only when `promote.yml` is on the default branch.
